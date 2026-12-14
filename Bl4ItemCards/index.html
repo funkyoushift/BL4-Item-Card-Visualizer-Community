@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MATTMAB · Item Card Visualizer</title>
+<style>
+body{background:#0b141c;color:#daebef;max-width:880px;margin:auto;padding:22px;font:18px Industry,sans-serif}
+textarea,select,button{font:inherit;padding:9px;border:1px solid #496879;background:#182e3b;color:inherit;border-radius:5px}
+textarea,canvas{width:100%;box-sizing:border-box}button{background:#80dcc9;color:#102730;cursor:pointer}button:disabled{opacity:.45}
+summary{cursor:pointer;padding:10px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px monospace}
+h1{font-size:25px}small{color:#a7c2ce}form{display:flex;gap:9px;flex-wrap:wrap}output{display:block;margin:14px 0}
+#parts details details{margin:6px 0 6px 16px;padding:0 12px;border-left:2px solid #365663}#parts strong{color:#8ce0cb}#parts p{margin:8px 0;overflow-wrap:anywhere}.codes{display:flex;align-items:center;flex-wrap:wrap;gap:9px;border:1px solid #365663;border-radius:6px;flex:1 0 90%;min-width:0;margin:6px 0 0;padding:10px}
+.codes legend{padding:0 6px;color:#9ce2df}.codes button{background:#193849;color:#daebef}
+</style>
+<h1>MATTMAB · Item Card Visualizer</h1>
+<p><small>Some effects may be unresolved. We save unresolved item serials privately to improve the visualizer.</small></p>
+<form><label for="serial">Encoded or decoded item serial</label>
+<textarea id="serial" rows="3" maxlength="16384" required></textarea><select aria-label="Example item"><option value="">Examples</option></select>
+<select id="mode" aria-label="Card presentation"><option value="extended">Extended — full inspection</option><option value="native">Native — in-game style</option></select>
+<button>Inspect</button><button type="button" disabled data-scale="1">PNG 1×</button><button type="button" disabled data-scale="2">PNG 2×</button><button type="button" id="copy" disabled>Copy image</button>
+<fieldset class="codes"><legend>Image for Codes list</legend>
+<button type="button" disabled data-width="850">WebP 850 px · Recommended</button>
+<button type="button" disabled data-width="546">WebP 546 px · Compact</button>
+<small>Lossless · Proportional height</small></fieldset></form>
+<output role="status"></output><canvas hidden></canvas>
+<details><summary>Decoded serial</summary><pre></pre></details>
+<details><summary>Calculated stats and full values</summary><pre></pre></details>
+<details><summary>Effect visibility and sources</summary><pre></pre></details>
+<section id="parts"></section><script src="./parts.js"></script><script src="./card-view.js?v=ranks1"></script><script src="./inspect.js?v=codes2"></script></html>

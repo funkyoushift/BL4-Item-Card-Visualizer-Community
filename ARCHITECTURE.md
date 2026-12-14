@@ -1,0 +1,7 @@
+# Data flow
+
+* decoder and the corresponding PHP classes handle the wire format. grammar/project resolves a limited symbolic subset against generated names. The local experimental route is opt-in.
+* server.cjs orchestrates the JS evaluator. inventory-inheritance, aspect-inheritance and balance-resolver recover ordered scoped definitions. attribute-expression, attribute-condition and modifier-evaluator feed category calculations. The weapon, grenade, repair, shield, class skill and naming modules build properties. Keep source order and duplicate identities.
+* PHP Inventory reads the compiled snapshot. Preview::decode and Preview::inspect separate transport from evaluation. Evaluator, Expression, Modifiers, PrimaryMode, PrimaryDamage, Dps, Naming and category modules implement the corresponding calculations. CardTiles and BrowserModel build the presentation data.
+* Root index.html and card-view.js provide the Node browser preview. Bl4ItemCards contains the PHP front end and HTTP handlers. GdCard and GdSurface lay out images, CodesImage packages lossless WebP. Native filters rows. Extended can explain hidden effects. Neither mode changes confidence or certifies activation. Local inspection can run entirely without images.
+* The directory called private contains server code and runtime-local resources. Only router.php's explicit routes should be served. Runtime data and mutable caches are separate from the source checkout.

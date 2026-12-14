@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><title>Local Industry metrics</title>
+<p>Select the three Industry files (medium, demi, mediumitalic) to produce font-advances.json.</p>
+<input type=file multiple><output></output>
+<script>
+document.querySelector('input').onchange=async e=>{
+ const canvas=document.createElement('canvas').getContext('2d'),out={}
+ const chars=Array.from({length:95},(_,i)=>String.fromCharCode(32+i)).concat([...'×’‘“”–—…•·°'])
+ for(const style of ['medium','demi','mediumitalic']){
+  const file=[...e.target.files].find(f=>f.name.toLowerCase()==='industry-'+style+'.ttf')
+  if(!file)throw Error(style)
+  const bytes=await file.arrayBuffer(), face=new FontFace('Local'+style,bytes)
+  document.fonts.add(await face.load());canvas.font='100px Local'+style
+  const measure=s=>canvas.measureText(s).width/100
+  const single=Object.fromEntries(chars.map(c=>[c,measure(c)])),pairs={}
+  for(const a of chars)for(const b of chars){
+   const v=measure(a+b)-single[a]-single[b]
+   if(Math.abs(v)>1e-5)pairs[a+b]=v
+  }
+  out[style]={single,pairs,sha256:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('')}
+ }
+ const a=document.createElement('a');a.textContent='Save metrics';a.download='font-advances.json'
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(out)]));document.querySelector('output').replaceChildren(a)
+}
+</script>

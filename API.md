@@ -1,0 +1,63 @@
+# Developer API
+
+Work in the assembled runtime. Keep Node alive for repeated calls. JS reads the staged exports once through module initialization and caches. PHP opens its own read-only SQLite snapshot. Both work offline.
+
+## Node and Electron
+
+    const cards = require('./local.cjs')
+    const serials = require('../seven.json')
+    const first = cards.evaluate(serials[0])
+    console.log(first.identity, first.level, first.properties)
+    const results = cards.batch(serials)
+    const wire = cards.parse(cards.encode('28, 0, "EchoLogDef", "demo"|'))
+    console.log(wire.serial, wire.hex, wire.tokens)
+
+Batch is synchronous and throws on the first invalid input. For independent failures pipe UTF-8 text with one serial per line to node local.cjs and parse each JSON output line. No image is rendered. For HTTP, start node server.cjs and POST the raw serial as text/plain to /decode on the printed port. Read JSON on success, handle 400 and 413. CARD_BODY_LIMIT can lower the default 16,384 character ceiling. Keep diagnostics local.
+
+In an Electron main process with a compatible Node version, bind an explicit channel and restrict the sender to the trusted application window. Use context isolation and a small preload bridge.
+
+    const {ipcMain} = require('electron')
+    const api = require('./local.cjs')
+    ipcMain.handle('card:evaluate', (event, input) => {
+      if (event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame ||
+          typeof input !== 'string' || input.length > 16384) throw Error('Invalid request')
+      return api.evaluate(input)
+    })
+
+For a Discord bot use a bounded local worker queue, evaluate only validated strings, request images for final selections and avoid logging submissions. For inverse generation let your own constraint solver propose ordered, scoped candidates for target attributes. Evaluate locally, compare per field, refine, encode the chosen candidate and optionally render. Penalize missing or estimated properties explicitly. No solver or image recognition is included.
+
+## PHP
+
+    require 'Bl4ItemCards/private/Investigations.php';
+    require_once 'Bl4ItemCards/private/GdCard.php';
+    $item = Investigations::evaluate($serial);
+    $png = (new GdCard())->render($item, 1, 'mattmab', 'native', null);
+
+For independent operation retain Bl4ItemCards and router.php in their generated relative positions. Start the loopback command in README. Send POST with Content-Type application/json and a string serial in the object. Use exact media type for JSON. The PHP preview uses the same local API.
+
+| Route | Response |
+|---|---|
+| /api.php?format=json or /preview.php | Structured model. No image selection required |
+| /api.php?format=png or /api.php | PNG bytes, scale 1 or 2 for 850 or 1700 px |
+| /api.php?format=base64 | JSON with mime, scale and base64 containing the same PNG |
+| /api.php?format=webp | Lossless VP8L, width 850 by default or 546, scale 1 |
+
+Image options accept presentation extended (default) or native, watermark mattmab (default), amw, tacklebox or gzo. Case insensitive, no whitespace trimming. Use integer dimensions. JSON ignores image choices. Native follows category visibility and limits. Extended includes additional context. Preserve the model's presentation object unchanged.
+
+    import json, urllib.request
+    from pathlib import Path
+    serial = json.loads(Path('../seven.json').read_bytes())[0]
+    def call(fmt, **options):
+        req = urllib.request.Request('http://127.0.0.1:8787/api.php?format='+fmt,
+            json.dumps(dict(serial=serial, **options)).encode(),
+            {'Content-Type':'application/json'})
+        with urllib.request.urlopen(req, timeout=30) as response:
+            return response.read()
+    print(json.loads(call('json'))['identity'])
+    Path('preview.webp').write_bytes(call('webp', width=546, presentation='native'))
+
+Check identity, level, parts, properties, tiles and presentation independently. Use display for formatted text. Inspect resolution, estimate, status and available reasons before consuming numeric values. Estimated properties can retain unresolved status and a null exact value. Preserve ≈, unknowns and dashes. Resolved means supported by the evaluator. Legality, native agreement, visibility and activation are separate questions.
+
+Image requests can return 400 invalid options, 405 method, 415 media type, 413 size or render bounds, 422 unsupported serial or 500 rendering failure. Structured requests return 400 for method/media and 422 for invalid inputs including oversized bodies. Read error when present. Shared limits can return 429 with Retry-After or 503. Enforce 32,768 body bytes, 16,384 serial bytes and 4,096 Base85 characters for PHP. Rendering caps are 6,000 logical rows and 14 million output pixels. Use structured data for larger items.
+
+X-Card-Cache reports HIT or MISS. The private png-cache keys incorporate implementation and resource version, layout, item version, decoded serial, normalized options and WebP width. Base64 shares PNG. Budget disk and purge stale caches offline. Investigation recording is off unless CARD_RECORD_UNRESOLVED=1. This stores private input locally. CARD_PER_MINUTE defaults off. A positive value enables per-address buckets and CARD_GLOBAL_MINUTE (default 300). Keep private writable storage outside public routing. For network exposure use a real web server, allowlist routes, deny private paths, set timeouts, TLS, request and concurrency limits and review privacy. Never serve the checkout or use PHP's development server publicly.

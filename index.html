@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BL4 Serial Preview</title>
+<style>
+  @font-face { font-family: Industry; src: url('/card-art/_shared/fonts/Industry-Medium.ttf'); }
+  @font-face { font-family: Industry; font-weight: 600; src: url('/card-art/_shared/fonts/Industry-Demi.ttf'); }
+  @font-face { font-family: Industry; font-style: italic; src: url('/card-art/_shared/fonts/Industry-MediumItalic.ttf'); }
+  body { margin: 0; background: #111820; color: #e8edf1; font: 16px system-ui; }
+  main { max-width: 720px; margin: 4rem auto; padding: 0 1.25rem; }
+  label, textarea, button, small { display: block; }
+  textarea { box-sizing: border-box; width: 100%; margin: .6rem 0; padding: .85rem; background: #1f2b37; color: inherit; border: 1px solid #748696; border-radius: 8px; }
+  button { border: 0; border-radius: 8px; background: #94e2cb; color: #102920; padding: .65rem 1rem; font: inherit; font-weight: 650; }
+  article { background: #1a2530; padding: 1.25rem; border-radius: 12px; border: 1px solid #405361; }
+  h2 { margin-top: 0; overflow-wrap: anywhere; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: .45rem 1rem; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  small { color: #c0cbd5; }
+  #red-text { color: #ff858d; font-style: italic; }
+  #rendered-card { width: 100%; height: auto; display: block; margin-bottom: 1rem; }
+  #natural-drop { margin: 1.25rem 0; padding: 1rem; border: 1px solid #405361; border-radius: 10px; }
+  #natural-drop h3 { margin: 0 0 .75rem; }
+  #natural-drop dl { grid-template-columns: minmax(0, 1fr) auto; }
+  #natural-drop dd { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+  #parts { display: grid; gap: .75rem; margin: 1rem 0; }
+  #parts details { padding: .85rem; border: 1px solid #405361; border-radius: 10px; background: #15202a; }
+  #parts summary { cursor: pointer; font-weight: 650; overflow-wrap: anywhere; }
+  #parts summary span { margin-left: .6rem; color: #c0cbd5; font-size: .85rem; font-weight: 400; }
+  #parts ul { margin: .65rem 0 0; padding: 0; list-style: none; }
+  #parts li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: .2rem .75rem; padding: .55rem 0; border-top: 1px solid #354654; overflow-wrap: anywhere; }
+  #parts li strong { text-align: right; font-variant-numeric: tabular-nums; }
+  #parts small { white-space: pre-line; overflow-wrap: anywhere; }
+  #parts li small { grid-column: 1 / -1; }
+</style>
+<main>
+  <h1>BL4 Serial Preview</h1>
+  <form>
+    <label for="serial">Base85 serial or decoded item string</label>
+    <textarea id="serial" rows="4" maxlength="16384" required></textarea>
+    <button>Preview item</button>
+  </form>
+  <p id="status" role="status"></p>
+  <article hidden aria-labelledby="type">
+    <canvas id="rendered-card" aria-label="Rendered item card"></canvas>
+    <button id="export" type="button">Export card image</button>
+    <section id="natural-drop" hidden aria-labelledby="natural-drop-heading">
+      <h3 id="natural-drop-heading">Natural-drop analysis</h3>
+      <p id="serial-stage"></p>
+      <small>The serial supplies the item level. The original drop-source stage is unknown.</small>
+      <p><label for="drop-stage">Compare at game stage</label></p>
+      <input id="drop-stage" type="number" min="0" step="1" inputmode="numeric">
+      <p id="stage-verdict" aria-live="polite"></p>
+      <dl>
+        <dt>Total structurally legal configurations</dt><dd id="drop-count"></dd>
+        <dt>Configurations available at this stage</dt><dd id="drop-stage-count"></dd>
+        <dt>Submitted part combination under structural rules</dt><dd id="drop-legal"></dd>
+        <dt>Submitted serial’s natural-generation eligibility</dt><dd id="drop-eligible"></dd>
+        <dt>Actual weighted roll probability</dt><dd id="drop-weighted"></dd>
+      </dl>
+      <p id="drop-stage-evidence" aria-live="polite" hidden></p>
+      <small>Excludes item level, serial signature and cosmetic condition.</small>
+      <small id="drop-evidence"></small>
+      <details id="drop-pools" hidden>
+        <summary>Installed loot-pool references</summary>
+        <p id="drop-pool-note"></p>
+        <ul id="drop-pool-list"></ul>
+      </details>
+    </section>
+    <details><summary>Resolved card text</summary>
+    <h2 id="type"></h2>
+    <p id="identity" hidden></p>
+    <dl>
+      <dt>Level</dt><dd id="level"></dd>
+      <dt>Inventory records</dt><dd id="records"></dd>
+    </dl>
+    <h3>Resolved balance values</h3>
+    <dl id="properties"></dl>
+    <div id="effects"></div>
+    <div id="hidden-effects"></div>
+    <p id="red-text" hidden></p>
+    </details>
+    <h3 id="parts-heading">Part analysis</h3>
+    <small>Expand a part to see its base values, modifiers and descriptions. Final card stats combine applicable inputs.</small>
+    <div id="parts"></div>
+    <details><summary>Decoded serial</summary><pre id="decoded"></pre></details>
+    <small id="card-note"></small>
+    <details id="unresolved-details" hidden>
+      <summary>Unresolved calculations</summary>
+      <ul id="unresolved-fields"></ul>
+    </details>
+  </article>
+</main>
+<script src="/card-view.js"></script>
+<script>
+  const byId = id => document.getElementById(id);
+  const card = document.querySelector('article');
+  let currentItem;
+  let currentDrop;
+  const stageVerdict = value => value === true ? 'Valid' : value === false ? 'Invalid' : 'Unverified';
+  function renderDropStage() {
+    const input = byId('drop-stage');
+    const stage = input.valueAsNumber;
+    const valid = input.validity.valid && Number.isSafeInteger(stage) && stage >= 0;
+    const row = valid ? currentDrop?.stageCounts?.findLast(row =>
+      row.minimumGameStage <= stage) : null;
+    const stageCount = row?.count;
+    byId('stage-verdict').textContent = valid ?
+      `Submitted combination at stage ${stage} — ${stageVerdict(row?.selectedLegal)}` : 'Choose a stage';
+    byId('drop-stage-count').textContent = valid ?
+      (/^\d+$/.test(stageCount ?? '') ? BigInt(stageCount).toLocaleString() : 'Unverified') : 'Choose a stage';
+    const evidence = byId('drop-stage-evidence');
+    const gatedSlots = (currentDrop?.ruleTrace?.countingInputs || []).filter(slot => slot.rowsWithStageGate);
+    evidence.hidden = !valid || !gatedSlots.length;
+    evidence.textContent = evidence.hidden ? '' : 'Candidates passing stage gates: ' +
+      gatedSlots.map(slot => {
+        const passing = slot.candidateStages.filter(row =>
+          Number.isFinite(row.minimumGameStage) && row.minimumGameStage <= stage).length;
+        const unknown = slot.candidateStages.filter(row => !Number.isFinite(row.minimumGameStage)).length;
+        return `${slot.slot.replaceAll('_', ' ')} ${passing}/${slot.applicableCandidateRows}` +
+          (unknown ? ` (${unknown} unverified)` : '');
+      }).join(', ') + '.';
+  }
+  byId('drop-stage').addEventListener('input', renderDropStage);
+  byId('export').addEventListener('click', () => {
+    if (!currentItem) return;
+    const canvas = byId('rendered-card');
+    const download = document.createElement('a');
+    download.download = 'bl4-item-card.png';
+    download.href = canvas.toDataURL('image/png');
+    download.click();
+  });
+  document.querySelector('form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector('button');
+    button.disabled = true;
+    currentItem = null;
+    card.hidden = true;
+    byId('status').textContent = 'Decoding…';
+    try {
+      const response = await fetch('/decode', { method: 'POST', body: byId('serial').value });
+      const item = await response.json();
+      if (!response.ok) throw new Error(item.error);
+      currentItem = Bl4CardView.model(item);
+      const drop = item.naturalDrop;
+      currentDrop = drop;
+      byId('drop-stage').value = drop?.serialLevel ?? '';
+      byId('serial-stage').textContent = drop?.serialLevel == null ? 'Serial level unknown' :
+        `Serial level ${drop.serialLevel} · Combination at stage ${drop.serialLevel} — ${stageVerdict(drop.validAtSerialLevel)}`;
+      renderDropStage();
+      byId('natural-drop').hidden = !drop;
+      if (drop) {
+        const count = /^\d+$/.test(drop.legalCombinationCount ?? '') ?
+          BigInt(drop.legalCombinationCount) : null;
+        const formatProbability = value => new Intl.NumberFormat(undefined, {
+          style: 'percent', maximumSignificantDigits: 4,
+        }).format(value);
+        byId('drop-count').textContent = count?.toLocaleString() ?? 'Unverified';
+        byId('drop-legal').textContent = {
+          legal: 'Legal', illegal: 'Illegal', unverified: 'Unverified',
+        }[drop.combinationLegality] || 'Unverified';
+        byId('drop-weighted').textContent = drop.weightedProbability == null ?
+          'Unverified' : formatProbability(drop.weightedProbability);
+        byId('drop-eligible').textContent = {
+          eligible: 'Eligible', ineligible: 'Ineligible', unverified: 'Unverified',
+        }[drop.naturalDropEligibility] || 'Unverified';
+        byId('drop-evidence').textContent = drop.reason || '';
+        const poolList = byId('drop-pool-list');
+        poolList.replaceChildren();
+        byId('drop-pools').hidden = false;
+        const direct = drop.directPoolReferences ?? [];
+        byId('drop-pool-note').textContent = direct.length ?
+          'Extracted pool references describe the item composition. Source availability and roll weights remain unverified.' :
+          'No direct composition reference found in the extracted pools. Effective source availability remains unverified.';
+        for (const entry of [...direct, ...(drop.parentPoolReferences ?? [])]) {
+          const row = document.createElement('li');
+          row.textContent = entry.child ? `${entry.child} → ${entry.pool} (NCS layer ${entry.layer})` :
+            `${entry.pool} (NCS layer ${entry.layer})`;
+          poolList.append(row);
+        }
+      }
+      byId('properties').replaceChildren();
+      for (const field of currentItem.fields) {
+        const label = document.createElement('dt');
+        const value = document.createElement('dd');
+        label.textContent = field.label;
+        value.textContent = field.display;
+        value.title = [field.source, ...(field.unresolved || [])].filter(Boolean).join('\n');
+        byId('properties').append(label, value);
+      }
+      if (!currentItem.fields.length) byId('properties').textContent = 'No evaluated fields for this item.';
+      byId('effects').replaceChildren();
+      for (const effect of currentItem.effects) {
+        const paragraph = document.createElement('p');
+        paragraph.textContent = effect.text;
+        const note = document.createElement('small');
+        note.textContent = effect.note;
+        byId('effects').append(paragraph, note);
+      }
+      const hiddenEffects = byId('hidden-effects');
+      hiddenEffects.replaceChildren();
+      for (const effect of currentItem.hiddenEffects) {
+        const panel = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'HIDDEN · ' + effect.text;
+        const note = document.createElement('small');
+        note.textContent = effect.note;
+        const trace = document.createElement('pre');
+        trace.textContent = JSON.stringify(effect, null, 2);
+        panel.append(summary, note, trace);
+        hiddenEffects.append(panel);
+      }
+      const redText = byId('red-text');
+      redText.hidden = !currentItem.redText;
+      redText.textContent = currentItem.redText === 'Unresolved' ? 'Red text unresolved' : currentItem.redText || '';
+      byId('type').textContent = currentItem.title;
+      byId('identity').textContent = currentItem.subtitle;
+      byId('identity').hidden = !currentItem.subtitle;
+      byId('level').textContent = currentItem.level;
+      byId('card-note').textContent = currentItem.note;
+      const unresolved = byId('unresolved-fields');
+      unresolved.replaceChildren();
+      for (const field of currentItem.unresolvedFields) {
+        const entry = document.createElement('li');
+        entry.textContent = field.label + ' — ' +
+          (field.reasons.length ? field.reasons.join(' · ') : 'Standalone evaluation is unavailable for this field.');
+        unresolved.append(entry);
+      }
+      byId('unresolved-details').hidden = !currentItem.unresolvedFields.length;
+      byId('records').textContent = item.records.map(record =>
+        [record.key, record.category, record.rarity, `NCS layer ${record.layer}`].filter(Boolean).join(' · ')
+      ).join(' / ') || 'No matching numeric inventory record';
+      const parts = byId('parts');
+      parts.replaceChildren();
+      byId('parts-heading').textContent = `Part analysis (${currentItem.parts.length})`;
+      if (!currentItem.parts.length) parts.textContent = 'No encoded parts.';
+      for (const part of currentItem.parts) {
+        const panel = document.createElement('details');
+        const title = document.createElement('summary');
+        title.textContent = part.kind || part.label;
+        if (part.kind) {
+          const identifier = document.createElement('span');
+          identifier.textContent = part.label;
+          title.append(identifier);
+        }
+        const detail = document.createElement('small');
+        detail.textContent = part.detail;
+        panel.append(title, detail);
+        const list = document.createElement('ul');
+        for (const row of part.rows) {
+          const entry = document.createElement('li');
+          const label = document.createElement('span');
+          const value = document.createElement('strong');
+          label.textContent = row.label;
+          value.textContent = row.text;
+          entry.append(label, value);
+          if (row.context) {
+            const note = document.createElement('small');
+            note.textContent = row.context;
+            entry.append(note);
+          }
+          if (row.detail) {
+            const evidence = document.createElement('details');
+            const summary = document.createElement('summary');
+            summary.textContent = 'Advanced evidence';
+            const note = document.createElement('small');
+            note.textContent = row.detail;
+            evidence.append(summary, note);
+            entry.append(evidence);
+          }
+          list.append(entry);
+        }
+        if (part.rows.length) panel.append(list);
+        else if (part.repeated) panel.append('Repeated part. See its first entry for modifiers.');
+        else if (part.detail.startsWith('Serial block')) panel.append('No modeled modifiers or descriptions.');
+        parts.append(panel);
+      }
+      byId('decoded').textContent = item.decoded;
+      await Bl4CardView.draw(byId('rendered-card'), currentItem);
+      byId('status').textContent = '';
+      card.hidden = false;
+    } catch (error) {
+      byId('status').textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>

@@ -1,0 +1,5 @@
+# Updating the candidate
+
+Keep the private checkout separate. Run python sync.py PATH_TO_SOURCE FULL_COMMIT from this checkout. It resolves the requested revision and compares only the baseline.json source allowlist, reporting changed hashes and overlay conflicts. No Git objects or changes are imported. A reviewer with source access should compare each old and new blob via git diff OLD NEW -- path in the source repository. Port approved changes individually, preserving local routing, resource controls and standalone paths. Never restore historical codecs. New dependencies or unlisted files require a separate rights, security and source review.
+
+Update the source digests with SHA-256 of git show NEW:path bytes, record the commit and version, document overlays, rebuild, run the public tests and privately compare frozen projections. Review source and staged changes. Run python audit.py --write and stage MANIFEST.sha256, then python audit.py. The manifest covers staged files excluding itself. Keep generated and private inputs outside the repository. Use a new source-only release after independent review and explicit authorization.
