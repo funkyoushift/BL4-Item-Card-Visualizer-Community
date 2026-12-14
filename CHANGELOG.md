@@ -13,3 +13,7 @@ Across 250 review items, 149 of 235 original field groups now agree after normal
 # Community source release 1
 
 R230 plus maximum skill rank display and Ruby’s Grasp. Retains category evaluation, large-number formatting, estimates, native typography and image choices. Adds standalone input collection, snapshot assembly, loopback routing, replacement codec candidates, opt-in grammar controls, documentation and tests. Hosted limits are configurable. Includes an FModel path and digest checker.
+
+## 2026-12-14 - guarded preview calculations
+
+Based on Funk (funkyoushift) research. Correct tied ammo counters independently of firing cycles. Estimate eligible Relay, Railgun, Laser Wire, heavy beam and multi-parent grenade damage fields using composition position. Preserve uncertainty markers and cooldown abstentions. No request changes.

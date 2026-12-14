@@ -391,6 +391,14 @@ require_once __DIR__."/ResolverCondition.php";final class Presentation {
   $this->cooldownReason=null;
   $this->damageReason=self::STACK_REASON;
   $this->stackEstimates=$this->grenadeBanner=$this->changes=[];
+  if(isset($resolved['firstGrenadeParent'])&&!$this->complete){
+   [$trial]=$this->grenade->resolve($resolved['firstGrenadeParent'],$this->engine);
+   $n=$trial["attribute'grenade_gadget_damage'"]??null;
+   if($n>0&&$n<100000&&is_finite($n)){
+    $this->stackEstimates['Grenade damage']=$n;
+    $this->damageReason='Assumes the first composition supplies inherited grenade damage. All explicit parts are retained.';
+   }
+  }
   if($this->complete&&in_array('grenade_gadget',array_column($m['inventory']['chain'],'key'),true)&&!array_filter($resolved['aspects'],fn($a)=>$a['unresolved'])){
    foreach($this->effects as $key=>$rows){
     if(count($rows)<2||array_filter($rows,fn($e)=>$e['operation']!=='OverrideBaseValue'||$e['cookedValue']===null))continue;
@@ -544,6 +552,19 @@ require_once __DIR__."/ResolverCondition.php";final class Presentation {
      preg_match("/^ui_stat'uistat_repkit_aug_(o_firerate|o_reloadspeed|u_movespeed)'$/iD",$ref));
    $group=$row->displaygroup??null;$sourceParts=array_keys($sources[$ref]??[]);
    $secondary=in_array('Shield',array_column($m['inventory']['chain'],'key'),true)&&array_filter($sourceParts,fn($part)=>str_ends_with(strtolower($part),'_secondary'));
+   if($this->complete&&$visibility==='visible'&&$textState==='unresolved-arguments'&&$missing===['damage']&&
+      in_array($ref,["ui_stat'uistat_UB_MAL_SM_03'","ui_stat'uistat_UB_MAL_SM_01'"],true)){
+    $args=array_filter((array)($row->statvalue->argsmap->pairs??[]),fn($p)=>$p->key==='damage'&&
+      ($p->value->attributedef??null)==="attribute'weapon_damage'"&&($p->value->attributeindex??null)==1);
+    require_once __DIR__.'/PositionPreview.php';
+    $hit=count($args)===1?PositionPreview::alternate($resolved,$this->points,$this->engine,$ref):null;
+    if($hit!==null){
+     $whole=floor(f32($hit+.5));
+     $shown=$whole>=100000?number_format(round(f32($whole/1000))).'k':number_format($whole);
+     $cookedText=str_replace('{damage}','≈'.$shown,$partialText);
+     $textState='resolved';$missing=[];$partialText=null;
+    }
+   }
    $out[]=compact('ref','group','template','visibility','rule','display','cookedText','textState','partialText','sourceParts','missing')+
     ['priority'=>is_numeric($row->sortingpriority??null)?self::priority($row->sortingpriority):0,'icon'=>self::asset($row->staticon??null),
      'slotOrder'=>$secondary?-1:(strtolower($ref)==="ui_stat'uistat_lp_tor_gyro'"?-2:(preg_match("/^ui_stat'uistat_(?:ub_|manu_ted_shooting)/i",$ref)?-1:0)),

@@ -329,6 +329,16 @@ final class PrimaryMode {
    $values[$cost]>1&&$values[$cost]<=2147483647&&floor($values[$cost])===$values[$cost]&&
    $shotRows&&!array_filter($shotRows,fn($e)=>$e['operation']!=='ScaleMultiply'||!is_finite($e['cookedValue']??NAN));
   $values['explicitShotCost']=$explicit||$scaledDefault;
+  // A tied display winner need not own the entire firing cycle.
+  if(count($modes)>1&&!in_array('heavy_weapon_gadget',$keys,true)&&
+     !array_filter($modes,fn($m)=>property_exists($m,'shotammocost')&&!is_numeric((string)(is_scalar($m->shotammocost)?$m->shotammocost:'')))&&
+     !array_filter($shotRows,fn($e)=>$e['operation']!=='ScaleMultiply'||!is_finite($e['cookedValue']??NAN))){
+    $shown=$this->cost([$modes[0]],$shotRows,$r['formula'],$explicit);
+    if($shown>=1&&$shown<=2147483647&&floor($shown)===$shown){
+      $values['displayShotCost']=$shown;
+      $values['explicitShotCost']=true;
+    }
+  }
   $values+=$this->tertiary->values($r,$effects);
   // Compare reload uses the whole single-load cycle, after scaling the base time.
   $operands=static function($name)use($effects){

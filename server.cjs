@@ -476,6 +476,17 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false, tra
       candidate: input.attribute ? readBaseFormula(input.attribute, level).candidate : null }];
   }));
   const grenadeStats = resolveGrenadeStats(model, readBaseFormula);
+  const pendingDamage = grenadeStats.find(x=>x.field==='damage' && x.displayed==null && x.estimate==null);
+  if (pendingDamage && grenade && level && compositionIndex===null && selected[0]?.inv_comp &&
+      compositionParts.length>=3 && compositionParts.length<=7 && !inventory.unresolved &&
+      parts.every(x=>x.candidates.length===1)) {
+    const branches=compositionParts.map((_,i)=>evaluateItem(input,{compositionIndex:i}));
+    if (branches.every(x=>!x.composition.unresolved && x.aspects.every(y=>!y.unresolved.length &&
+        !y.value.structtype?.includes('GrenadeBehaviorAspect')))) {
+      const estimate=branches[0].grenadeStats.find(x=>x.field==='damage')?.candidate;
+      if (estimate>0 && estimate<100000) Object.assign(pendingDamage,{estimate,estimateReason:'Assumes the first composition supplies inherited grenade damage. All explicit parts are retained.'});
+    }
+  }
   // Evaluate direct kit inputs separately. Never feed a projection back into the resolver.
   const kitPreview = new Map();
   if (model.identity.type === 'repair_kit' && composition.unresolved === 'Multiple encoded compositions' &&
@@ -1390,6 +1401,85 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false, tra
       if(index<0)presentation.properties.push(field);else presentation.properties[index]=field;
     }
   }
+// Funk's detached preview calculations. Do not mutate the primary calculation.
+  if (weaponPrimaryCandidate && completeContext && !composition.unresolved && compositionParts.length===1 &&
+      level && parts.every(x=>x.candidates.length===1) && !aspects.some(a=>a.unresolved.length)) {
+    const late=!selected[0]?.inv_comp, c=weaponPrimaryCandidate, i=c.inputs, f=Math.fround;
+    const ui=new Map(presentation.stats.map(x=>[x.ref,x.visibility]));
+    const family=model.inventory.chain.at(-1)?.key;
+    const active=aspects.map(x=>x.value).filter(x=>((x.usemodebitmask??1)&1)&&/^barrel(?:_\d+)?$/i.test(x.usemodetag)&&x.behavior?.firerate).map(x=>x.behavior);
+    const expr=(name,args)=>require('./attribute-expression.cjs').evaluateExpression(readBaseFormula.expressionFor("attribute'"+name+"'"),k=>args[k.toLowerCase()]??null,()=>null,true);
+    const a=alternateModeTrace;
+    if(family==='MAL_SM'&&a?.occurrences===1&&a.base>0&&a.points?.every(Number.isFinite)&&a.pointGroups?.shared===0&&
+       aspects.filter(x=>x.value.usemodebitmask==='2'&&x.value.behavior?.damage).length===1&&
+       !aspects.some(x=>x.value.usemodebitmask==null&&x.value.statmodifiers?.some(y=>y.stattagname?.toLowerCase()==='damage'))){
+      const ref=({Underbarrel_Railgun:"ui_stat'uistat_UB_MAL_SM_03'",Underbarrel_Laserwire:"ui_stat'uistat_UB_MAL_SM_01'"})[a.tag];
+      const row=presentation.stats.find(x=>x.ref===ref);
+      if(row?.visibility==='visible'&&row.textState==='unresolved-arguments'&&row.arguments?.damage?.attribute==="attribute'weapon_damage'"&&
+         row.partialText?.replace('{damage}','').indexOf('{')===-1&&row.partialText.includes('{damage}')){
+        const edits=modifierInputs.filter(x=>x.attribute?.toLowerCase()==="attribute'weapon_damage'"&&((x.useModeMask??3)&2));
+        const operand=x=>{
+          if(Number.isFinite(x.cookedValue))return x.cookedValue;
+          if(x.tableCell!=='absent'||!x.proposed)return null;
+          const cell=readBaseFormula.lookupTable(x.proposed);
+          if(cell.status!=='absent'||!cell.rowStruct)return null;
+          const schema=require('./installed-evidence/fmodel-gear-struct-defaults.json').records.filter(z=>("Asset'"+z.package+'.'+z.struct+"'").toLowerCase()===cell.rowStruct.toLowerCase());
+          const clean=s=>s.toLowerCase().replace(/_\d+_[a-f0-9]{32}$/,'');
+          const fields=schema.length===1?schema[0].fields.filter(z=>clean(z.name)===clean(x.proposed.columnname)):[];
+          return fields.length===1?fields[0].default:null;
+        };
+        if(edits.length===a.modifiers.length&&edits.every(x=>x.operation==='ScaleMultiply')){
+          const step=f(f(f(i.damageStep)*f(late?1:i.rarityScale))*f(i.damageManuScale));
+          const bonus=f(1+Math.max(-1,f(step*f(a.points.reduce((sum,x)=>sum+x,0)))));
+          const factors=[...edits.filter(x=>x.useModeMask==null).map(operand),bonus,...edits.filter(x=>x.useModeMask!=null).map(operand)];
+          const hit=f(f(a.base)*factors.reduce((v,x)=>f(v*f(x)),1));
+          if(factors.every(Number.isFinite)&&hit>0&&hit<9999999){
+            const whole=Math.floor(f(hit+.5));
+            const shown=whole>=100000?Math.round(f(whole/1000)).toLocaleString('en-US')+'k':whole.toLocaleString('en-US');
+            row.cookedText=row.partialText.replace('{damage}','≈'+shown);
+            row.partialText=null;row.textState='resolved';
+            row.arguments.damage={attribute:"attribute'weapon_damage'",estimate:hit,resolution:'estimated'};
+          }
+        }
+      }
+    }
+
+    const project=(label,n)=>{
+      const v=weaponFields.find(x=>x.label===label);
+      if (!v || v.value!=null || !(n>0&&n<99999.5) || (label==='Damage'&&v.display!=='Unresolved'))return;
+      const text='≈'+Math.round(n).toLocaleString('en-US');
+      Object.assign(v,{estimate:n,preview:text,display:text,resolution:'estimated',status:'unresolved',value:null,
+        assumption:family==='BOR_SG'?'Uses the Relay headline formula with the selected reload and charge timing.':'Uses the selected beam and single projectile override. Only a leading composition supplies inherited damage scaling.'});
+    };
+    if (family==='BOR_SG' && ui.get("ui_stat'uistat_dps_headline_relay'")==='visible' &&
+        ui.get("ui_stat'uistat_dps_headline'")==='hidden' && active.some(b=>b.damage?.attribute?.toLowerCase()==="attribute'bor_sg_relay_damage'")){
+      const w=resolvePrimaryCandidate({...weaponContext,statScale:late?1:weaponContext.statScale},readBaseFormula,{traceTiming:true,traceDamageVariants:true});
+      const t=(w?.orderedDisplay??w?.trialMode??w)?.timingTrace;
+      if(t?.dpsInputs){
+        const a={...t.dpsInputs},r="attribute'weapon_compare_reload_time'",q="attribute'weapon_compare_charge_time'";
+        if(a[r]==null||a[q]==null){
+          a[r]??=t.estimatedReload;a[q]??=t.cycleCharge;
+          if(Object.values(a).every(x=>Number.isFinite(x)&&x>=0))project('DPS',expr('weapon_dps_estimate_relay',a));
+        }
+      }
+    }
+    if(family==='BOR_HW' && ui.has("ui_stat'uistat_dps_estimate_heavy'")&&ui.get("ui_stat'uistat_damage_heavy'")==='visible' &&
+       active.length&&active.every(b=>b.lightbeam&&b.lightbeam===active[0].lightbeam&&b.projectilespershot==null&&b.damage?.attribute?.toLowerCase()==="attribute'bor_hw_barrel_01_damage'")&&
+       c.projectiles==null&&i?.burstCount===1&&!i.showsCyclicRate&&c.fireRatePerSecond>0&&Number.isInteger(c.magazine)&&c.magazine>0&&!c.usesHeatMagazine&&
+       !aspects.some(a=>a.value.statmodifiers?.some(m=>m.stattagname?.toLowerCase()==='damage'))&&
+       i.damageFormula?.candidate>0&&i.projectileEffects?.length===1&&i.projectileEffects[0].operation==='OverrideBaseValue'&&i.projectileEffects[0].cookedValue===1&&
+       !modifierInputs.some(x=>["attribute'grenade_gadget_damage'","attribute'weapon_compare_projectiles_per_shot'","attribute'ordnance_damage_compare'"].includes(x.attribute?.toLowerCase()))&&
+       i.damageEffects?.every(x=>x.operation==='ScaleMultiply'&&Number.isFinite(x.cookedValue)&&((x.useModeMask??3)&1))){
+      const ops=i.damageEffects.filter(x=>!late||!x.part.startsWith('comp_')).sort((a,b)=>Number(a.useModeMask!=null)-Number(b.useModeMask!=null));
+      const hit=f(f(i.damageFormula.candidate)*ops.reduce((v,x)=>f(v*f(x.cookedValue)),1));
+      const shot=expr('weapon_damage_per_shot',{"attribute'weapon_damage'":hit,"attribute'weapon_compare_projectiles_per_shot'":1});
+      if(shot>0){
+        project('Damage',hit);
+        project('DPS',expr('weapon_dps_estimate_heavy',{"attribute'ordnance_damage_compare'":shot,"attribute'weapon_max_loaded_ammo'":c.magazine,"attribute'weapon_compare_burst_fire_rate'":c.fireRatePerSecond}));
+      }
+    }
+  }
+
   const result = { ...model, modifierInputs: modifierInputs.map(input => {
     const evidence = operationEvidence.get(input);
     return evidence ? { ...input, operationEvidence: evidence } : input;

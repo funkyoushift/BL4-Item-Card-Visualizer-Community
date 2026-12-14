@@ -818,6 +818,12 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
     shotEffects.every(effect => ['PreAdd', 'OverrideBaseValue', 'ScaleMultiply'].includes(effect.operation)) ?
     evaluateScaleProduct(shotBase + shotAdditions.reduce((sum, value) => sum + value, 0),
       shotEffects.filter(effect => effect.operation === 'ScaleMultiply'), weaponScales) : null;
+  // The first winner controls the counter independently of cycle selection.
+  const shown = tied.length>1 && identity?.type!=='heavy_weapon_gadget' &&
+    tied.every(m=>m.value.behavior.shotammocost===undefined || /^\d+$/.test(m.value.behavior.shotammocost)) &&
+    shotEffects.every(e=>e.operation==='ScaleMultiply' && Number.isFinite(e.cookedValue)) ?
+    evaluateScaleProduct(Number(tied[0].value.behavior.shotammocost??1),shotEffects,weaponScales) : null;
+  const displayShotCost=Number.isInteger(shown)&&shown>=1&&shown<=2147483647?shown:null;
   const projectileOperand = behavior?.projectilespershot;
   const projectileEffects = byAttr('weapon_projectile_per_shot').filter(e =>
     identity?.type === 'heavy_weapon_gadget' || !e.turretProjectile);
@@ -1587,7 +1593,7 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
     usesHeatMagazine: magazine === null && usesHeatMagazine,
     // A lone firing behavior inherits a cost of one. An authored scale can
     // make that cost visible without a literal cost or a base override.
-    explicitShotCost: shotOverrides.length === 1 || behaviorCosts.size === 1 ||
+    displayShotCost, explicitShotCost: displayShotCost!==null || shotOverrides.length === 1 || behaviorCosts.size === 1 ||
       (tied.length === 1 && modes.length === 1 && modes[0] === tied[0] &&
        behaviorCosts.size === 0 && Number.isInteger(shotCost) && shotCost > 1 && shotCost <= 2147483647 &&
        shotEffects.length > 0 && shotEffects.every(e => e.operation === 'ScaleMultiply' && Number.isFinite(e.cookedValue))),
@@ -1794,8 +1800,8 @@ function weaponProperties(candidate, model) {
     fields.push(['Critical damage', candidate.criticalDamage,
       value => `${value > 0 ? '+' : ''}${integer(Math.fround(value * 100))}%`]);
   }
-  if (candidate.shotCost > 1 && candidate.explicitShotCost) {
-    fields.push(['Ammo per shot', candidate.shotCost, value => `${integer(value)}/Shot`]);
+  if ((candidate.displayShotCost??candidate.shotCost) > 1 && candidate.explicitShotCost) {
+    fields.push(['Ammo per shot', candidate.displayShotCost??candidate.shotCost, value => `${integer(value)}/Shot`]);
   }
   if (candidate.primaryCryo) {
     fields.push(['Cryo efficiency', candidate.cryoEfficiency,

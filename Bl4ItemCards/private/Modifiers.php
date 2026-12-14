@@ -48,7 +48,7 @@ final class Modifiers {
   }
   if($requires)$selected[]=$part;
  }
- public function resolve(string $decoded):array{
+ public function resolve(string $decoded,bool $firstParent=false):array{
   if(!preg_match('/^[^,]+,\s*\d+,\s*\d+,\s*(\d+)\s*\|/',$decoded,$h))throw new InvalidArgumentException();
   $kind=(int)explode(',',$decoded)[2];
   // A kind-2 first block without a level block retains its original payload.
@@ -63,6 +63,7 @@ final class Modifiers {
    $list=[];foreach($group as $id)$list[]=$cache[$id]??=$this->definition($id);$groups[]=$list;
   }
   [$roots,$parents,$parts]=$groups;
+  if($firstParent)$parents=$identityParents[0];
   if(!$model['inventory']['unresolved']&&!$model['composition']['unresolved'])
    foreach($roots as $r)if(strtolower($r->inv??'')==='classmod'){$this->addImplicit($parts);break;}
   $inputs=[];$aspects=[];
@@ -72,7 +73,21 @@ final class Modifiers {
    foreach([$a,...(is_array($a->usemodeattributeeffects??null)?$a->usemodeattributeeffects:[])] as $group)
     foreach((is_array($group->attributeeffects??null)?$group->attributeeffects:[]) as $e)$inputs[]=$this->input($part,$a,$group,$e,$engine,$missing)+['origin'=>$origin];
   }
-  $type=trim(explode(",",$decoded)[0]);$formula=$this->formula;return compact("identityParents","aspects","inputs","model","roots","parents","parts","type","formula","level");
+  $type=trim(explode(",",$decoded)[0]);$formula=$this->formula;$result=compact("identityParents","aspects","inputs","model","roots","parents","parts","type","formula","level");
+  // Keep the projection out of normal composition and cooldown resolution.
+  if(!$firstParent&&$level&&count($identityParents)>=3&&count($identityParents)<=7&&
+     isset($parts[0]->inv_comp)&&!in_array(null,$identityParents,true)&&!$model['inventory']['unresolved']&&
+     in_array('grenade_gadget',array_column($model['inventory']['chain'],'key'),true)&&
+     !array_filter($model['parts'],fn($p)=>count($p['candidates'])!==1)){
+    foreach($identityParents as $chain)foreach($chain as $def)foreach($def->aspects??[] as $raw){
+     $missing=[];$a=$this->expand($raw,$missing);
+     if($missing||str_contains($a->structtype??'','GrenadeBehaviorAspect'))return $result;
+    }
+    $trial=$this->resolve($decoded,true);
+    if(!array_filter($trial['aspects'],fn($a)=>$a['unresolved']||str_contains($a['value']->structtype??'','GrenadeBehaviorAspect')))
+     $result['firstGrenadeParent']=$trial;
+  }
+  return $result;
  }
  private function input(mixed $part,object $a,object $group,object $e,Evaluator $engine,array $missing):array{
   $v=$e->modifiervalue??(object)[];$p=$v->datatablevalue??null;

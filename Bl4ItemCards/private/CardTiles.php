@@ -193,7 +193,7 @@ final class CardTiles {
    }
    elseif(($v['damageRadius']??0)>0)$add('Damage radius',number_format(floor(f32($v['damageRadius'])+0.5)).'cm');
    if(($v['criticalDamage']??0)!=0)$add('Critical damage',($v['criticalDamage']>0?'+':'').number_format(floor(f32($v['criticalDamage']*100)+0.5)).'%');
-   $cost=$v["attribute'weapon_shot_cost'"]??null;
+   $cost=$v['displayShotCost']??$v["attribute'weapon_shot_cost'"]??null;
    if($cost>1&&$v['explicitShotCost'])$add('Ammo per shot',number_format(floor($cost+0.5)).'/Shot');
    $floorTrial=$v['heavyPreview']??$v['trialMode']??null;
    if(!$late&&!empty($floorTrial['cadence']['zeroRate'])&&!$r['model']['inventory']['unresolved']&&!$r['model']['composition']['unresolved']&&
@@ -311,6 +311,15 @@ final class CardTiles {
      if($j===false||!empty($tiles[$j]['resolved'])||isset($tiles[$j]['preview']))continue;
      $tiles[$j]=['label'=>$label,'value'=>null,'text'=>null,'resolved'=>false,'estimate'=>$estimate,
        'preview'=>'≈'.$text,'assumption'=>$neutralLead?'No composition is encoded. Assumes neutral rarity scaling, the first primary barrel and final magazine reload timing.':(in_array($label,['Reload','DPS'],true)?'Assumes neutral rarity scaling and the final magazine reload override. DPS includes reload and the selected mode timing.':'No composition is encoded. Assumes neutral rarity scaling for the single primary mode.')];
+    }
+   }
+   if(array_intersect($chain,['BOR_HW','BOR_SG'])){
+    require_once __DIR__.'/PositionPreview.php';
+    foreach(PositionPreview::project($r,$rows,$mode,$mode->values($r))as $key=>$number){
+     $j=array_search($key,array_column($tiles,'label'),true);
+     if($j===false||$tiles[$j]['resolved']||!($number>0&&$number<99999.5)||($key==='Damage'&&isset($tiles[$j]['preview'])))continue;
+     $tiles[$j]=['label'=>$key,'value'=>null,'text'=>null,'resolved'=>false,'estimate'=>$number,'preview'=>'≈'.number_format(floor($number+.5)),
+      'assumption'=>$has('BOR_SG')?'Uses the Relay headline formula with the selected reload and charge timing.':'Uses the selected beam and single projectile override. Only a leading composition supplies inherited damage scaling.'];
     }
    }
   }elseif($has('Shield')){

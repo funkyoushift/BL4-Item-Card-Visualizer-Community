@@ -3,8 +3,15 @@ declare(strict_types=1);
 final class StatPoints {
  private array $schemas=[];
  function __construct(PDO $db){
-  foreach($db->query("SELECT name,payload FROM struct_defaults WHERE name IN ('Struct_WeaponStats','Struct_HeavyWeaponStats','Struct_Gadget_HW_Barrel_Init')") as $row)
+  foreach($db->query("SELECT name,payload FROM struct_defaults WHERE name IN ('Struct_BaseWeaponInitialization','Struct_Weapon_Magazine_Init','Struct_WeaponStats','Struct_HeavyWeaponStats','Struct_Gadget_HW_Barrel_Init')") as $row)
    $this->schemas[$row['name']]=json_decode($row['payload']);
+ }
+ function alternateDefault(object $addr,Formula $f):?float{
+  $cell=$f->lookup($addr);$matches=[];
+  if($cell->status!=='absent')return null;
+  foreach($this->schemas as $s)if(!strcasecmp($cell->rowStruct??'',"Asset'".$s->package.'.'.$s->struct."'"))
+   foreach($s->fields as $field)if(!strcasecmp(preg_replace('/_\d+_[a-f0-9]{32}$/i','',$field->name),$addr->columnname))$matches[]=self::numericDefault($field);
+  return count($matches)===1?$matches[0]:null;
  }
  static function number(mixed $x):?float{return is_string($x)&&is_numeric($x)&&is_finite((float)$x)?(float)$x:null;}
  static function sniperFactor(array $r,object $mode):float{
@@ -69,7 +76,7 @@ final class StatPoints {
   $lookup=fn($t,$name,$column)=>$f->lookup((object)['datatable'=>"gbx_ue_data_table'".$t."'",'rowname'=>$name,'columnname'=>$column]);
   $scale=self::number($lookup('Rarity_Balance',$rarity==='pearlescent'?'Pearl':$rarity,'stat_scale')->value??null)??($rarity==='common'?1:null);
   // Leading attachments precede the composition that would supply rarity scaling.
-  if(count($selected)===1&&(isset($r['parts'][0]->foregrip)||isset($r['parts'][0]->barrel)))$scale=1;
+  if(count($selected)===1&&((!empty($r['positionPreview'])&&!isset($r['parts'][0]->inv_comp))||isset($r['parts'][0]->foregrip)||isset($r['parts'][0]->barrel)))$scale=1;
   $heavy=$heavy&&($heavyAccuracyColumn!==null||in_array($row,['Damage','Damage_Radius','Fire_Rate','Max_Loaded_Ammo','Cooldown_Reduction','Critical_Damage'],true));
   $table=$heavy?'Heavy_Weapon_Stats':'Weapon_Stats';
   $step=self::number($lookup($table,$row,'default')->value??null);
@@ -103,6 +110,7 @@ final class StatPoints {
   if($tag==='critical_damage')return $step===null||$mult===null||$scale===null?null:$base+$sum*$step*$mult*$scale;
   if($tag==="damage"){
    if($step===null||$mult===null||$scale===null)return null;
+   if(!empty($r['trialAlt']))return f32(1+max(-1,f32(f32(f32(f32($step)*f32($scale))*f32($mult))*f32($sum))));
    $point=$step*($mult*$factor)*$scale;
    $shared=1+($sum-$scoped)*$point;$local=1+$scoped*$point;
    return $scoped==0?$base*$shared*$local:f32(f32(f32($base)*f32($shared))*f32($local));

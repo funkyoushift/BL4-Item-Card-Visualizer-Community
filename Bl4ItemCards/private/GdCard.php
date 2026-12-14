@@ -140,7 +140,7 @@ final class GdCard extends GdSurface {
     $icon=$this->icons[$name];
     if(isset($this->tints[$name]))$tint=self::rgb($this->tints[$name]);
    }
-   $w=$icon?23:self::advance($token,$size,$font);
+   $w=$icon?23:(str_starts_with($token,'≈')?self::width(substr($token,3),$size,$font)+.65*$size:self::advance($token,$size,$font));
    $next=$i+1;
    while(str_starts_with($tokens[$next]??'','[/'))$next++;
    preg_match('/^[,.;:!?]+/',$tokens[$next]??'',$punct);
@@ -171,6 +171,7 @@ final class GdCard extends GdSurface {
   if($center&&$line){$last=end($line);$x-=($last[0]+$last[5])/2;}
   foreach($line as [$offset,$token,$color,$icon,$tint,$w]){
    if($icon)$this->sprite($icon,$x+$offset,$y-20,23,23,true,$tint,1,$muted);
+   elseif(str_starts_with($token,'≈'))$this->rating($token,$x+$offset,$y,$size,$color,$font,'left',max(1,$w));
    else $this->text($token,$x+$offset,$y,$size,$color,$font,'left',max(1,$w));
   }
  }
