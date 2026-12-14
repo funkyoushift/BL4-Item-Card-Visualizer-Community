@@ -32,3 +32,11 @@ A private replay on Steam build 26007962 covered 148 visible investigation cards
 The local build used the previously qualified private input and art digests. Those differ from the public snapshot. Codec checks, the existing 15 paired PHP and JavaScript checks, and the seven-family local render test passed. The local Node 26 qualification launcher allowed loopback networking under its permission model. The documented public toolchain uses Node 24. The comparison page was exercised in headless Chromium with both private files. No private fixtures, captured data or runtime resources are included here.
 
 To roll back, omit the optional reviewer or use the earlier review commit 1d0ad73.
+
+## Pairing evidence
+
+Funk's viewer accepts review.json on its own. For paired viewing, followup.json must contain a top-level sourceSha256 with the lowercase SHA-256 digest of the exact review.json bytes. Generate this at scoring time. A changed byte, duplicate case ID, missing digest or foreign case ID invalidates the pair. This checks correspondence, not authenticity. Keep evidence outside the checkout.
+
+For older batches, first verify the original archive manifest, case associations and both file hashes. Only then add the verified digest to a separate working copy of the follow-up. Never bind arbitrary files just to suppress a mismatch.
+
+The reviewer accepts plain and typed exports. Missing heavy or Relay expressions return an unsupported reason instead of an estimate. Ordinary abstentions remain empty objects. Run node review-test.cjs for normalization, missing formula and digest checks.

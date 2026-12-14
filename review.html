@@ -262,14 +262,37 @@
         }
         if (!count) put(c, 'p', 'No rows in this view. Clear Differences only to see all rows.');
       }
+      // Digest covers the original bytes, including whitespace and encoding.
+      async function validatePair(bytes, records, followup) {
+        const ids = new Set(records.map(r => r.id));
+        if (ids.size !== records.length) throw Error('Duplicate case ID');
+        if (!followup) return {};
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+        if (followup.sourceSha256 !== hex || !followup.changed ||
+            typeof followup.changed !== 'object' || Array.isArray(followup.changed) ||
+            Object.keys(followup.changed).some(id => !ids.has(id))) throw Error('Unpaired evidence');
+        return followup.changed;
+      }
+      let selection = 0;
       $('files').onchange = async () => {
+        const request = ++selection;
         $('view').hidden = true;
+        rows = [];
+        changes = {};
         try {
-          const contents = await Promise.all(
-            [...$('files').files].map(async (file) => JSON.parse(await file.text())),
-          );
-          rows = contents.find(Array.isArray);
-          changes = contents.find((x) => x?.changed)?.changed || {};
+          const contents = await Promise.all([...$('files').files].map(async file => {
+            const bytes = await file.arrayBuffer();
+            return { bytes, data: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) };
+          }));
+          const sources = contents.filter(x => Array.isArray(x.data));
+          const other = contents.filter(x => !Array.isArray(x.data));
+          if (sources.length !== 1 || other.length > 1 || (other.length && !other[0].data?.changed))
+            throw Error('Invalid file selection');
+          const paired = await validatePair(sources[0].bytes, sources[0].data, other[0]?.data);
+          if (request !== selection) return;
+          rows = sources[0].data;
+          changes = paired;
           if (
             !rows?.length ||
             !rows.every(
@@ -284,7 +307,8 @@
           list();
           $('view').hidden = false;
         } catch {
-          $('status').textContent = 'Choose a valid review.json and its optional matching followup.json.';
+          if (request !== selection) return;
+          $('status').textContent = 'Invalid files or source SHA-256 mismatch. Select the original review and its digest-bound follow-up.';
         }
       };
       $('stage').onchange = $('filter').onchange = $('query').oninput = list;

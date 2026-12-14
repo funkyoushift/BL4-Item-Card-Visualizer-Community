@@ -24,10 +24,22 @@ function scaledHit(base, factors) {
   return Number.isFinite(hit) && hit > 0 ? hit : null;
 }
 
+// The reference exports mix typed Nexus nodes with plain records.
+function unwrap(node) {
+  if (Array.isArray(node)) return node.map(unwrap);
+  if (!node || typeof node !== 'object') return node;
+  if (typeof node.__type === 'string' && Object.hasOwn(node, 'value')) return unwrap(node.value);
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, unwrap(value)]));
+}
+function expression(attrs, key) {
+  const value = attrs.get(key)?.v?.value?.expression;
+  return value ? { formula: value } : { unsupported: 'Missing formula ' + key };
+}
+
 function createReviewer(folder) {
   const runtime = path.resolve(folder);
   const load = (name) => require(path.join(runtime, name));
-  const data = (type, layer) => load('installed-evidence/Nexus-Data-' + type + layer + '.json');
+  const data = (type, layer) => unwrap(load('installed-evidence/Nexus-Data-' + type + layer + '.json'));
   const api = load('local.cjs');
   const { evaluateExpression } = load('attribute-expression.cjs');
   const { selectFiringBehaviors } = load('firing-behavior.cjs');
@@ -85,7 +97,10 @@ function createReviewer(folder) {
       return null;
     const arg = values[0].value;
     const formula = attrs.get(arg.attributedef?.toLowerCase());
-    if (!formula?.v.value?.expression) return null;
+    if (!formula?.v?.value?.expression) {
+      return enabled[0] === "ui_stat'uistat_dps_headline_relay'"
+        ? { unsupported: 'Missing Relay formula' } : null;
+    }
     return {
       key: enabled[0],
       source: arg.attributedef,
@@ -177,8 +192,12 @@ function createReviewer(folder) {
       ordered.map((x) => x.cookedValue),
     );
     // Only an explicit single-unit override is supported.
+    const shot = expression(attrs, "attribute'weapon_damage_per_shot'");
+    const dps = expression(attrs, "attribute'weapon_dps_estimate_heavy'");
+    if (shot.unsupported) return shot;
+    if (dps.unsupported) return dps;
     const perShot = evaluateExpression(
-      attrs.get("attribute'weapon_damage_per_shot'").v.value.expression,
+      shot.formula,
       (k) =>
         ({
           "attribute'weapon_damage'": hit,
@@ -189,7 +208,7 @@ function createReviewer(folder) {
     );
     if (!Number.isFinite(perShot) || perShot <= 0) return null;
     const raw = evaluateExpression(
-      attrs.get("attribute'weapon_dps_estimate_heavy'").v.value.expression,
+      dps.formula,
       (k) =>
         ({
           "attribute'ordnance_damage_compare'": perShot,
@@ -202,8 +221,8 @@ function createReviewer(folder) {
     if (
       !Number.isFinite(raw) ||
       raw <= 0 ||
-      ui.get("ui_stat'uistat_damage_heavy'").v.statvalue.roundingmode !== 'RoundToInt' ||
-      ui.get("ui_stat'uistat_dps_estimate_heavy'").v.statvalue.roundingmode !== 'RoundToInt'
+      ui.get("ui_stat'uistat_damage_heavy'")?.v?.statvalue?.roundingmode !== 'RoundToInt' ||
+      ui.get("ui_stat'uistat_dps_estimate_heavy'")?.v?.statvalue?.roundingmode !== 'RoundToInt'
     )
       return null;
     const show = (x) => display(x, true);
@@ -221,6 +240,7 @@ function createReviewer(folder) {
     )
       return null;
     const b = bind(model);
+    if (b?.unsupported) return b;
     if (
       !b ||
       b.source.toLowerCase() !== "attribute'weapon_dps_estimate_relay'" ||
@@ -355,11 +375,13 @@ function createReviewer(folder) {
           relay: relay(model),
           rail: alternate(model),
         };
+    const missing = Object.values(fields).find(x => x?.unsupported);
+    if (missing) return missing;
     return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null));
   };
 }
 
-module.exports = { createReviewer, display, scaledHit };
+module.exports = { unwrap, expression, createReviewer, display, scaledHit };
 if (require.main === module) {
   if (!process.argv[2]) throw new Error('Pass a local runtime path and supply one serial per input line');
   const review = createReviewer(process.argv[2]);
@@ -367,7 +389,8 @@ if (require.main === module) {
     .createInterface({ input: process.stdin })
     .on('line', (serial) => {
       try {
-        console.log(JSON.stringify({ estimates: review(serial) }));
+        const result = review(serial);
+        console.log(JSON.stringify(result.unsupported ? result : { estimates: result }));
       } catch {
         console.log(JSON.stringify({ error: 'Unsupported input or incompatible runtime' }));
       }
