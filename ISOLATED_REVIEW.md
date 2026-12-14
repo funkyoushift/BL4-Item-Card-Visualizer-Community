@@ -49,3 +49,7 @@ The opt-in reviewer matched damage and DPS together on 58 eligible cards out of 
 * In 24 new reload controls, Multitaser alone still did not contribute the proposed 2.1-second override. Changing the order of Taser and Multitaser cannot explain the three reversed-order misses. Inspect template binding and scope before generalizing priority rules.
 * The restricted composition experiments remain conditional. Nonleading composition, an absent cell, an explicit zero and a typed default are separate states. The observed cooldown of 63 seconds in investigation 113 is still unresolved. No cooldown fallback is proposed.
 * No private serials, runtime exports, screenshots or executable bytes are included. Remove the standalone scripts to revert the experiment.
+
+## Unknown item types
+
+A separate guard in server.cjs skips the weapon title branch when a resolved inventory has no identified type. The ordinary JavaScript evaluator previously threw before it could return an unresolved model. A local replay of 790 distinct inputs preserved the other 789 identity and property outputs. The one affected input now returns a null type and no calculated properties. Its game widget was invisible, so this is a robustness check only. The private regression fixture for calculation-test.cjs expects absent Damage and DPS values in both evaluators.

@@ -1367,7 +1367,7 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false, tra
       const top=Math.max(...titles.map(t=>t.priority));
       estimate=titles.find(t=>t.priority===top).text;
       assumption='Uses the first highest-priority title on an AI inventory root. Prefixes are uncertain.';
-    }else if(model.identity.type.startsWith('weapon_') && model.composition.unresolved==='No encoded composition' &&
+    }else if(model.identity.type?.startsWith('weapon_') && model.composition.unresolved==='No encoded composition' &&
               titles.length>1 && titles.every(t=>t.text && Number.isFinite(t.priority)) && Math.max(...titles.map(t=>t.priority))===3){
       estimate=titles.find(t=>t.priority===3).text;
       assumption='Only the first highest-priority title is shown. The missing composition leaves prefixes uncertain.';
