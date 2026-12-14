@@ -323,7 +323,12 @@ final class PrimaryMode {
     $values['heavyPreview']['neutralAiScale']=true;
   }
   $values['previewAccuracyAllowed']=!empty($values['heavyPreview']['unchangedAccuracyInputs'])||($selected[0]->usemodetag??null)==='barrel_02'||array_filter($leaders,fn($a)=>$a['value']===$selected[0]&&str_starts_with(strtolower($a['part']),'part_body'));
-  $values['explicitShotCost']=$explicit;
+  // A single firing behavior can inherit cost one and scale it above one.
+  $shotRows=$effects[$cost]??[];
+  $scaledDefault=$projection===null&&count($modes)===1&&!property_exists($modes[0],'shotammocost')&&
+   $values[$cost]>1&&$values[$cost]<=2147483647&&floor($values[$cost])===$values[$cost]&&
+   $shotRows&&!array_filter($shotRows,fn($e)=>$e['operation']!=='ScaleMultiply'||!is_finite($e['cookedValue']??NAN));
+  $values['explicitShotCost']=$explicit||$scaledDefault;
   $values+=$this->tertiary->values($r,$effects);
   // Compare reload uses the whole single-load cycle, after scaling the base time.
   $operands=static function($name)use($effects){
@@ -365,6 +370,14 @@ final class PrimaryMode {
    $values['trialCycle']=$cycle;
    $n=$cycle['value'];
    if($n!==null&&($n<100000||$n>=1000000||fmod($n,1000)<500))$values['displayCycle']=$cycle;
+  }
+  // The primary elemental banner only needs the tied Order projectile's hit.
+  if(!$projection&&!$b&&count($selected)>1&&in_array('heavy_weapon_gadget',$keys,true)&&
+     !isset($values['heavyPreview'])&&($selected[0]->usemodetag??null)==='barrel'&&
+     str_ends_with($selected[0]->behavior->structtype??'',".WeaponBehaviorDef_OrderFireProjectile'")&&
+     isset($selected[0]->behavior->damage->attribute)){
+   $hit=$this->damage->resolve($r,$selected[0],$effects,true);
+   if($hit!==null)$values['heavyElementHit']=$hit;
   }
   return $values;
  }

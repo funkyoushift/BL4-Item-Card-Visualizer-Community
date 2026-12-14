@@ -181,7 +181,7 @@ final class CardTiles {
    $heavyEstimate=$v['heavyAccuracy']??$v['heavyPreview']['heavyAccuracy']??null;
    if(!$late&&$heavyEstimate!==null&&$heavyEstimate>=0&&$heavyEstimate<=100&&!$r['model']['inventory']['unresolved']&&!$r['model']['composition']['unresolved']&&
      !array_filter($r['model']['parts'],fn($p)=>count($p['candidates'])!==1)&&!array_filter($r['aspects'],fn($a)=>$a['unresolved'])){
-    $tiles[2]=['label'=>'Accuracy','resolved'=>false,'value'=>null,'text'=>null,'full'=>null,'estimate'=>$heavyEstimate,'preview'=>'≈'.Accuracy::text($heavyEstimate),'assumption'=>'Uses an empirical 2.6× heavy accuracy point scale. Tied modes use the first eligible source. Extreme stacks can differ.'];
+    $tiles[2]=['label'=>'Accuracy','resolved'=>false,'value'=>null,'text'=>null,'full'=>null,'estimate'=>$heavyEstimate,'preview'=>'≈'.Accuracy::text($heavyEstimate),'assumption'=>'Uses the heavy ordnance spread and impulse stat bindings. Mode selection and omitted impulse behavior remain estimated.'];
    }
    if($has('heavy_weapon_gadget'))$add('Cooldown',isset($v['cooldown'])?number_format(floor($v['cooldown']+0.5)).'s':null);
    $reset=($v['resetRadius']??0)>0&&is_finite($v['resetRadius']);

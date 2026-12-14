@@ -1,3 +1,9 @@
+# December 2026 | Funk's calculation and replay contribution
+
+Credit to Funk (funkyoushift) for PR #1, including native controls, implementation and documentation. Default PHP and JavaScript changes cover projected shield precision, unambiguous scaled shot cost, heavy accuracy and elemental estimates. Native and Extended retain their confidence markers.
+
+The offline reviewer and private evidence viewer are opt-in. Heavy beam, Relay timing, mixed grenade parents and Railgun or Laser Wire descriptions remain provisional. MATTMAB integration adds typed record normalization, missing-formula reporting and source digest checks. See REVIEW.md and CALCULATION_NOTES.md.
+
 # December 2026 | Funk review
 
 Improved effect selection and ordering, imported enhancement core layout and order, class skill display, alternate elements and shield estimates. Kept explicit uncertainty and readable wrapping for crowded cards. Hosted image options and standalone codec boundaries remain unchanged.

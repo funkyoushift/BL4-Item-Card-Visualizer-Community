@@ -125,6 +125,19 @@ final class WeaponBanner {
     $dps=$alternateMode['damage']*$damageScale*$scalar/$interval;
    }
    $out[]=self::field($alt?'Secondary elemental damage':ucfirst($element).' damage',$dps,' DMG/s',$alt?$element:null);
+   if(!$alt&&!$labelsOnly&&$dps===null&&$damageScale>0&&$scalar>0&&$interval>0&&$df>0&&
+      !$r['model']['composition']['unresolved']&&!$r['model']['inventory']['unresolved']&&
+      !array_filter($r['model']['parts'],fn($p)=>count($p['candidates'])!==1)&&
+      !array_filter($r['aspects'],fn($a)=>$a['unresolved'])){
+    $composition=$r['model']['composition']['candidates']??[];
+    $firstKeys=array_map('strtolower',array_column($r['model']['parts'][0]['candidates']??[],'key'));
+    $isLeading=count($composition)===1&&in_array(strtolower($composition[0]['key']),$firstKeys,true);
+    $hit=$values['heavyPreview']["attribute'weapon_damage'"]??$values['heavyElementHit']??null;
+    if($isLeading&&$hit>0&&is_finite($estimate=$hit*$damageScale*$scalar/$interval*$df))
+     $out[array_key_last($out)]=array_replace(end($out),['estimate'=>$estimate,'resolution'=>'estimated',
+      'display'=>'≈'.number_format(floor($estimate+0.5)).' DMG/s',
+      'assumption'=>'Uses the leading tied heavy projectile and its status modifiers. Competing firing modes may change the hit.']);
+   }
    $sharedProjection=$alt&&!$exclusive&&$sharedDamagePoints&&$sameDamage&&$sharedStatusModifiers;
    if($sharedProjection)$df=$factor('Status_Damage');
    if((!$alt||$sharedProjection)&&$dps===null&&(isset($values['orderedDisplay'])||isset($values['trialMode']))&&$damageScale>0&&$scalar>0&&$interval>0&&$df>0){
