@@ -53,6 +53,14 @@ final class ShieldContext {
  }
  function segments(array $inputs):?float{
   $base=[];$additional=[];
+  if(count($inputs)===2){
+   $chain=array_column($this->r['model']['inventory']['chain'],'key');
+   $root=strtolower(end($chain));
+   $defaults=array_values(array_filter($inputs,fn($a)=>strtolower($a['part'])===$root&&$a['operation']==='OverrideBaseValue'));
+   foreach($inputs as $a)if($a['operation']==='OverrideBaseValue'&&($a['tableCell']??null)==='absent'&&
+    ($a['explicit']->columnname??null)==='ArmorSegments'&&str_starts_with(strtolower($a['explicit']->datatable??''),"gbx_ue_data_table'unique_shield_armor_")&&
+    count($defaults)===1&&($v=$defaults[0]['cookedValue'])>0&&floor($v)==$v)return $v;
+  }
   foreach($inputs as $r){
    if($r['operation']==='OverrideBaseValue'){
     $v=$r['cookedValue']??$r['baseCandidate'];

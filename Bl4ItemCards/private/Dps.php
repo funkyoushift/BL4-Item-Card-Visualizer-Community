@@ -71,7 +71,7 @@ final class Dps {
    elseif($kind==='charge'&&!isset($cb->maxchargestack)&&empty($op->attribute)&&!$addr)$charge=StatPoints::number($op->constant??null);
   }
   if($charge>0){
-   $stockDefaultStep=($reload['stock']??false)&&$ripper&&strtolower($addr->rowname??'')==='mal_sr'&&$f->lookup($addr)->status==='absent';
+   $stockDefaultStep=$ripper&&strtolower($addr->rowname??'')==='mal_sr'&&$f->lookup($addr)->status==='absent';
    $scaled=$this->points->apply($charge,$r,$mods,'fire_rate','Charge_Time',-1,defaultStepOnly:$stockDefaultStep);
    $charge=($reload['stock']??false)&&$ripper&&!$stockDefaultStep&&$scaled!==$charge?null:$scaled;
   }
@@ -153,11 +153,13 @@ final class Dps {
   $shortTrial=!$cyclic&&$borgOnly&&$shots>=$rate&&($orderedTiming||($fallbackReload!==null&&$fallbackReload==0&&
     !array_filter($active,fn($a)=>strtolower($a['value']->inv_aspect??'')!=='borg_charge')));
   $shortRipper=!$cyclic&&$burst==1&&($cost==1||$cost==2)&&$borgOnly;
-  $window=$shortTrial||$shortRipper||$commonTime!==null||($cyclic?($borgOnly&&$shots>=$rate):$shots>=4*$rate);
+  $implicitPrimaryCharge=!$cyclic&&$burst==1&&$cost==1&&$single&&$kind==='charge'&&!$op&&
+    $active[0]['part']===$part&&!isset($cb->maxchargestack)&&$plain&&in_array('bor_sr',array_map('strtolower',$keys),true);
+  $window=$implicitPrimaryCharge||$shortTrial||$shortRipper||$commonTime!==null||($cyclic?($borgOnly&&$shots>=$rate):$shots>=4*$rate);
   if(!$heavyType&&$mode&&$window&&$rate>0&&$shots>=$burst&&$burst>=1&&$perShot>0&&
      $fallbackReload!==null&&$fallbackReload>=0&&($active||$orderedTiming)&&($cyclic||$cycle===null||$charge===null)){
    $seconds=$charge??$commonTime??($projectedTap?0:null);
-   if($seconds===null&&$borgOnly)
+   if($seconds===null&&($borgOnly||$implicitPrimaryCharge))
     $seconds=$this->points->apply(1.0,$r,$mods,'fire_rate','Charge_Time',-1,defaultStepOnly:!array_intersect(array_map('strtolower',$keys),['bor_sr','bor_sm']));
    if($seconds!==null&&$seconds>=0&&$seconds<=1)
     $timingEstimate=$expr('weapon_dps_estimate',$timingInputs=["attribute'weapon_damage_per_shot'"=>$perShot,"attribute'weapon_compare_shots_per_mag'"=>$shots,
@@ -192,7 +194,7 @@ final class Dps {
    if($unique&&in_array(strtolower($src->inv_aspect??''),['charge','borg_charge'],true)&&empty($fixed->attribute)&&
      (!isset($fixed->datatablevalue)||strtolower($fixed->datatablevalue->datatable??'')==="gbx_ue_data_table'none'")&&
      ($baseTime=StatPoints::number($fixed->constant??null))>0&&!isset($src->behavior->maxchargestack)){
-    $duration=$this->points->apply($baseTime,$r,$mods,'fire_rate','Charge_Time',-1,defaultStepOnly:true);
+    $duration=$this->points->apply($baseTime,$r,$mods,'fire_rate','Charge_Time',-1,defaultStepOnly:!(strtolower($fixed->datatablevalue->rowname??'')==='bor_sm'&&in_array('bor_sm',array_map('strtolower',$keys),true)));
     if($duration>0&&$duration<=0.1*($shots/$rate+$fallbackReload))
      $explicitCycle=$expr('weapon_dps_estimate',["attribute'weapon_damage_per_shot'"=>$perShot,"attribute'weapon_compare_shots_per_mag'"=>$shots,
       "attribute'weapon_compare_burst_fire_rate'"=>$rate,"attribute'weapon_compare_reload_time'"=>$fallbackReload,"attribute'weapon_compare_charge_time'"=>$duration]);

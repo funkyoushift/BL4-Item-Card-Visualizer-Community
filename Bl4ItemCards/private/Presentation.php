@@ -10,6 +10,8 @@ require_once __DIR__."/ResolverCondition.php";final class Presentation {
   $instant=$v["attribute'repair_kit_health_instant_pct'"]??null;
   $health=$v["attribute'repair_kit_health'"]??null;
   return ['Cooldown'=>$v["attribute'repair_kit_cooldown'"]??null,
+   'duration'=>$v["attribute'repair_kit_duration'"]??null,
+   'timed'=>isset($health,$instant,$v["attribute'repair_kit_health_over_time_pct'"])?$health*$v["attribute'repair_kit_health_over_time_pct'"]:null,
    'Initial healing'=>isset($instant,$health)?$instant*$health:null,
    'Total healing'=>$v["attribute'calc_ui_repair_kit_health_total'"]??null];
  } private Formula $formula;
@@ -85,7 +87,14 @@ require_once __DIR__."/ResolverCondition.php";final class Presentation {
     if(str_ends_with($v->structtype??'',".DamageTypeAspect'")&&preg_match("/^damagetype'(shock|fire|corrosive|radiation|cryo)'$/i",$v->damagetype??'',$m))$elements[]=$m[1];
     foreach($v->uistatstoinclude??[] as $ref)if(strtolower($ref)==="ui_stat'uistat_shield_element_resist_momento'")$special=true;
    }
-   if(count($elements)!==1)return [];
+   if(count($elements)!==1){
+    $source="attribute'shield_elemental_damage_reduction'";
+    $list=$this->effects[$source]??[];$shared=$list[0]['cookedValue']??null;
+    if($special||!$elements||count($elements)!==count($list)||!is_numeric($shared)||!is_finite($shared)||$shared>=0||
+       array_filter($list,fn($e)=>$e['operation']!=='OverrideBaseValue'||($e['cookedValue']??null)!==$shared||!empty($e['reasons'])))return [];
+    return [['label'=>'Elemental resistance','element'=>$elements[0],'display'=>'≈+'.floor(-100*$shared+0.5).'% Resist',
+     'value'=>null,'estimate'=>-100*$shared,'status'=>'unresolved','resolution'=>'estimated','source'=>$source,'assumption'=>'Identical shield resistance overrides. The first damage type is the estimated banner element.']];
+   }
    $res=$this->effective($special?"attribute'ui_attr_momento_element_resist'":"attribute'shield_elemental_damage_reduction'");
    if($res!==null&&$res<0)$rows[]=['label'=>'Elemental resistance','element'=>$elements[0],'display'=>'+'.floor(-100*$res+0.5).'% Resist','value'=>-100*$res,'status'=>'calculated'];
   }
@@ -210,6 +219,8 @@ require_once __DIR__."/ResolverCondition.php";final class Presentation {
   return true;
  }
  private function argument(?object $a,string $suffix=''):?string{
+  if(str_ends_with($a->structtype??'',".StringDisplayValue'")&&!isset($a->argsmap)&&is_string($a->formattext??null)&&
+     preg_match('/^[^,]+,\s*[a-f0-9]{32},\s*([+-]?\d+(?:\.\d+)?%)$/iD',$a->formattext,$literal))return $literal[1];
   if(!str_ends_with($a->structtype??'',".NumericDisplayValue'")||empty($a->attributedef)||isset($a->usemodebitmask)||isset($a->usemodeindex))return null;
   $ref=strtolower($a->attributedef);$resolver=$this->unique($ref)->value??null;$kind=$resolver->structtype??'';
   if(!$this->complete&&$kind===''&&isset($resolver->attributeinit)){
@@ -241,7 +252,33 @@ require_once __DIR__."/ResolverCondition.php";final class Presentation {
    if(count($entries)===2 && count($bases)===1 && count($bonuses)===1)
     $replicator=$bases[0]['cookedValue']+$bonuses[0]['cookedValue'];
   }
-  if(isset($replicator))$v=$replicator;
+  // Detached duration excludes the actor skill bonus. Verify both operands.
+  if($mode==0&&$ref==="attribute'att_calc_ch_cm_l03_invisibilitytimer'"&&($resolver->expression->formula??null)==='Base + Bonus'){
+   $baseRef="attribute'calc_ch_cm_l03_montagemaker_stealthduration'";
+   $bonusRef="attribute'att_calc_corpohacker_psv_42_goingghost_stealthduration'";
+   $vars=[];
+   foreach($resolver->expression->variables->variablevalues->pairs??[] as $pair)$vars[$pair->key]=$pair->value->value->value??null;
+   $expected=$this->unique($baseRef)->value->datatablevalue??null;
+   if($expected&&($vars['Base']??null)==$expected&&strtolower($vars['Bonus']??'')===$bonusRef&&
+    !isset($this->modified[$ref])&&!isset($this->modified[$baseRef])&&!isset($this->modified[$bonusRef]))
+    $detached=$this->engine->evaluate($baseRef);
+  }
+  if(isset($detached))$v=$detached;
+  else
+  // Recursive Hugger display divisor. Native displays a single damage tick.
+  if($mode==0&&$ref==="attribute'att_uistat_repkit_bor_hugger_dps'"&&
+     strtolower($resolver->expression->formula??'')==='attr(att_damage_repkit_bor_hugger)/attr(att_uistat_repkit_bor_hugger_dps)'&&
+     !isset($this->modified[$ref])&&!isset($this->modified["attribute'att_damage_repkit_bor_hugger'"])&&
+     !isset($this->modified["attribute'att_repkit_bor_hugger_damage_scale'"])&&
+     ($pool=$this->effective("attribute'repair_kit_health'"))>0&&
+     ($scale=$this->engine->evaluate("attribute'att_repkit_bor_hugger_damage_scale'"))>0)
+    $v=round($pool*$scale);
+  elseif(isset($replicator))$v=$replicator;
+  elseif($mode==0&&$this->complete&&$ref==="attribute'grenade_damage_amp_duration'"&&count($this->effects[$ref]??[])>1&&!array_filter($this->effects[$ref],fn($e)=>$e['operation']!=='OverrideBaseValue'||($e['cookedValue']??null)!==$this->effects[$ref][0]['cookedValue'])){
+   $entries=$this->effects[$ref];$v=$entries[0]['cookedValue']??null;
+   if(!is_numeric($v)||!is_finite($v)||$v<=0||array_filter($entries,fn($e)=>$e['operation']!=='OverrideBaseValue'||
+    !empty($e['sourceAttribute'])||!empty($e['reasons'])||($e['cookedValue']??null)!==$v))return null;
+  }
   else
   if($alt!==null)$v=$alt;elseif($delta)$v=$this->changes[$ref]??null;elseif($aug)$v=$this->complete?$this->shield->magnitude($ref,true):null;elseif($ice)$v=$this->cryo[(int)$mode]??null;elseif($kit)$v=$this->effective($ref);
   elseif($mode==0&&str_ends_with($kind,".PropertyValueResolver'"))$v=$this->properties[$ref]??null;
@@ -293,6 +330,7 @@ require_once __DIR__."/ResolverCondition.php";final class Presentation {
    (preg_match("/damage|nova|overshield|_dmg'|classmod_stat_(?:max_health|shield_capacity)'/",$ref)||preg_match('~^\s+(Overshield|Damage|Health/s)\b~i',$suffix)));
   if($pct&&($delta||str_starts_with($ref,"attribute'classmod_stat_"))&&!preg_match("/^attribute'grenade_gadget_(damage|radius)'$/",$ref))$v=f32($v);
   if($mode==1&&!$pct&&!$plus&&$ref==="attribute'weapon_damage'"&&$v>=100000&&$v<999500)return floor($v/1000+0.5).'k';
+  if($pct&&$delta&&$ref==="attribute'gadget_cooldown'")$v=round($v,0,PHP_ROUND_HALF_EVEN);
   $text=number_format($v,$integer?0:3,'.',',');
   if(!$integer)$text=rtrim(rtrim($text,'0'),'.');
   return ($plus&&$v>0&&$text!=='0'?'+':'').$text.($pct?'%':'');

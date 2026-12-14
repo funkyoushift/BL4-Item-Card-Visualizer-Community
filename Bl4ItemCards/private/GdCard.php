@@ -174,6 +174,17 @@ final class GdCard extends GdSurface {
    else $this->text($token,$x+$offset,$y,$size,$color,$font,'left',max(1,$w));
   }
  }
+ private static function nativeEffectText(string $text,string $ref,?string $timed):string{
+  $text=str_replace('UnknownxUnknown','Unknown × Unknown',$text);
+  if(preg_match("~^ui_stat'uistat_(?:ub_tor_sg_01|rocketreload_desc|firewall_desc)'$~i",$ref))
+   $text=preg_replace_callback('~\b(\d{1,3}(?:,\d{3})+)(?= Damage\b)~',function($m){
+    $amount=(float)str_replace(',','',$m[1]);
+    return $amount>=100000&&$amount<10000000?number_format(round($amount/1000)).'k':$m[0];
+   },$text);
+  if($timed&&preg_match("~^ui_stat'uistat_repkit_aug_(?:uni_shinywarpaint|u_alldmg|o_firerate)'$~i",$ref))
+   $text=str_replace('?s','≈'.$timed.'s',$text);
+  return $text;
+ }
  private function effects(array $item,string $type,string $mode='extended'):array{
   $mixed=[];$weapon=str_starts_with($type,'weapon_')||$type==='heavy_weapon_gadget';
   $typeLines=[];
@@ -193,12 +204,12 @@ final class GdCard extends GdSurface {
     if($class||str_starts_with($s['icon']??'','_shared/assets/ico_ui_art_item_card_type/'))$typeIcon=$s['icon'];
    }
    // Off-category UI groups retain their own descriptions, not their host's stat slots.
-   if($weapon && $s['visibility']==='visible' && !empty($s['sourceParts'])){
+   if(($weapon||in_array($type,['energy_shield','armor_shield'],true)) && $s['visibility']==='visible' && !empty($s['sourceParts'])){
     $ref=strtolower($s['ref']??'');
     $cm=$group==="ui_stat_group'text'" && str_starts_with($ref,"ui_stat'uistat_cm_");
     $core=$group==="ui_stat_group'primary'" && str_starts_with($ref,"ui_stat'uistat_enh_core_");
     $description=$s['display']?:$s['cookedText'];
-    if(($cm||$core)&&$description){
+    if((($cm&&$weapon)||$core)&&$description){
      $mixed[]=[$description,$s['icon'],false,'',[1,$s['priority'],1,$s['slotOrder']],$s['ref'],$s];
      continue;
     }
@@ -225,7 +236,14 @@ final class GdCard extends GdSurface {
   require_once __DIR__.'/EffectOrder.php';
   EffectOrder::sort($normal,$item['stats'],$type,$item['parts']??[]);
   foreach($item['classModPassives']['bonuses']??[] as $bonus){
-   if(!empty($bonus['emptyCoordinate']))continue;
+   if(!empty($bonus['emptyCoordinate'])||($mode==='native'&&empty($bonus['presentation']['icon']))){
+    // Native keeps the grant even for an empty tree coordinate.
+    if($mode==='native'){
+     $cap=$bonus['maxRank']??null;
+     $skills[]=[$bonus['points'],null,$bonus['key'],sprintf('%+d',$bonus['points']).(is_int($cap)&&$cap>0?'/'.$cap:'')];
+    }
+    continue;
+   }
    $icon=null;
    if(preg_match('~/uiresources/((?:_shared/assets|skill_icons/passives|corpo_hacker_icons/passives)/[\w/-]+)\.~i',$bonus['presentation']['icon']??'',$m))$icon=strtolower($m[1]).'.png';
    $cap=$bonus['maxRank']??null;
@@ -233,11 +251,58 @@ final class GdCard extends GdSurface {
    if($icon&&$this->asset($icon))$skills[]=[$bonus['points'],$icon,$bonus['key']??'',$rank];
    else $normal[]=[$rank.' '.($bonus['presentation']['name']??'Unresolved skill'),null,false,''];
   }
-  usort($skills,fn($a,$b)=>$b[0]<=>$a[0]);
+  if($mode!=='native')usort($skills,fn($a,$b)=>$b[0]<=>$a[0]);
   // Only the Secondary widget has a verified four-entry budget.
-  // $mixed and $hidden are inspector extensions. Skills have their own widget.
+  // Imported visible cores retain their own Primary group. Hidden rows remain inspector-only.
   if($mode==='native'){
-   $secondary=0;$selected=[];
+   $secondary=0;$selected=[];$timed=null;
+   // Imported core descriptions belong to Primary and consume no Secondary slots.
+   if($mixed){
+    $cores=array_values(array_filter($mixed,fn($row)=>str_starts_with(strtolower($row[5]),"ui_stat'uistat_enh_core_")));
+    if(str_starts_with($type,'weapon_')&&count($cores)<=4)$cores=array_reverse($cores);
+    // Observed tied Primary permutations, restricted to replicated counts.
+    if((str_starts_with($type,'weapon_')||in_array($type,['energy_shield','armor_shield'],true))&&count(array_unique(array_column($cores,5)))===count($cores)){
+     $n=count($cores);$order=null;
+     if(str_starts_with($type,'weapon_')){
+      $order=match($n){
+       6=>[3,5,4,2,1,0],7=>[4,6,5,3,2,0,1],8=>[0,1,7,6,3,5,2,4],
+       9=>[0,1,2,8,7,6,5,4,3],10=>[1,2,9,8,6,0,7,5,3,4],
+       11=>[1,2,3,0,10,9,8,5,7,6,4],12=>[2,3,11,10,8,0,1,9,7,4,5,6],default=>null};
+      if($n!==14&&$n>=13&&$n<=44&&(!($n%2)||$n<=19)){
+       $m=intdiv($n,2)-4;
+       $order=$n%2?[$m,$m+1,$m+2,$m-1,$n-1,$n-2,$n-3,...range(0,$m-2),$n-6,$n-4,$n-5,...range($m+3,$n-7)]
+        :[$m,$m+1,$n-1,$n-2,$n-3,$n-4,...range(0,$m-1),$n-6,$n-5,...range($m+2,$n-7)];
+      }
+     }elseif($n===11||$n===43){
+      $m=intdiv($n-5,2);
+      $order=[$m+1,$m,...range(0,$m-1),$n-2,$n-1,...range($m+2,$n-3)];
+     }
+     $seen=[];$last='';$ended=false;
+     if($order)foreach($item['parts']??[] as $part){
+      $key=count($part['candidates']??[])===1?strtolower($part['candidates'][0]['key']):'';
+      if(str_ends_with($type,'_shield')&&str_starts_with($key,'part_unique_'))continue;
+      if(!preg_match('/^part_core_([^_]+)_/',$key,$hit)){
+       if($last){$ended=true;if(str_contains($key,'licensed')){$order=null;break;}}
+       continue;
+      }
+      if($ended||($last!==$hit[1]&&isset($seen[$hit[1]]))){$order=null;break;}
+      $last=$hit[1];$seen[$last]=true;
+     }
+     if($order&&$last)$cores=array_map(fn($i)=>$cores[$i],$order);
+    }
+    foreach($cores as $core)$selected[]=$core;
+   }
+   foreach($item['properties']??[] as $f)if($f['label']==='Heal Over Time'&&($f['resolution']??null)==='estimated'&&
+    preg_match('/ over (\d+)s$/',$f['display'],$match))$timed=$match[1];
+   // The native Text widget is shared across categories. Restrict the tie rule
+   // to visible resolved class text at a common priority.
+   $texts=array_values(array_filter($item['stats']??[],fn($s)=>strtolower($s['group']??'')==="ui_stat_group'text'"&&$s['visibility']==='visible'));
+   $n=count($texts);$pick=null;
+   if($n && $n<=128 && count(array_unique(array_column($texts,'ref')))===$n &&
+     !array_filter($texts,fn($s)=>($s['priority']??null)!=-1000||($s['textState']??null)!=='resolved'||!str_starts_with(strtolower($s['ref']),"ui_stat'uistat_cm_"))){
+    // First slot after small selection sort or large middle-pivot partition.
+    $pick=$texts[$n===1?0:($n<=8?1:intdiv($n,2))];
+   }
    $limited=str_starts_with($type,'weapon_')||in_array($type,[
     'classmod','enhancement','energy_shield','armor_shield',
     'heavy_weapon_gadget','grenade_gadget','repair_kit'],true);
@@ -248,11 +313,15 @@ final class GdCard extends GdSurface {
     $group=strtolower($stat['group']);
     if($class&&$group==="ui_stat_group'text'"){
      $legend=$item['presentation']['classLegendary']??null;
-     if(($legend['status']??null)!=='resolved'||$legend['headline']!==$stat['ref'])continue;
+     if((($legend['status']??null)==='resolved'?$legend['headline']:($pick['ref']??null))!==$stat['ref'])continue;
     }
     if($limited&&$group==="ui_stat_group'secondary'"&&++$secondary>4)continue;
+    $nativeText=self::nativeEffectText($row[0],$stat['ref'],$timed);
+    if($nativeText!==$row[0]&&str_contains($nativeText,'≈'))$row[3]='Estimated duration from mixed Repkit modifiers.';
+    $row[0]=$nativeText;
     $selected[]=$row;
    }
+   if(!$class&&$pick)$selected[]=[$pick['display']?:$pick['cookedText'],$pick['icon'],false,'',[],$pick['ref'],$pick];
    return [$selected,$skills,$typeIcon,$typeLabel];
   }
   if($mixed)$mixed[0][3]='Mixed item. These extra descriptions do not confirm that the effects activate.';
@@ -333,7 +402,11 @@ final class GdCard extends GdSurface {
     $this->sprite($icon,$mid-25,$y+8,50,50,true);
     if($f['label']==='Recharge delay')$text=rtrim($text,'s');
     if($f['label']==='Radius')$text=str_replace(' cm','cm',$text);
-    if($f['label']==='Charges'&&preg_match("/^[0-9]+$/",$text))$text.=$text==='1'?' Charge':' Charges';
+    if($native&&$f['label']==='Grenade damage'&&preg_match('/^(≈?)([0-9,]+)$/u',$text,$match)){
+     $amount=(float)str_replace(',','',$match[2]);
+     if($amount>=100000&&$amount<10000000)$text=$match[1].number_format(round($amount/1000)).'k';
+    }
+    if($f['label']==='Charges'&&preg_match("/^≈?[0-9]+$/u",$text))$text.=preg_match('/^≈?1$/u',$text)?' Charge':' Charges';
     $this->rating($text,$mid,$y+83,$size,$ink,'medium','center',$w-8);
    }
   }
@@ -433,6 +506,7 @@ final class GdCard extends GdSurface {
   [$effects,$skills,$icon,$typeLabel]=$this->effects($item,$type,$mode);
   $this->palette+=['primary'=>'#ff8500'];
   if($typeLabel==='Rogue Class Mod')$this->palette+=['rd_color'=>'#30c7a3'];
+  $native=$mode==='native';
   $f=array_column($item['properties'],null,'label');
   if(($f['Rarity']['resolution']??null)==='estimated'){
    $id['rarity']=$f['Rarity']['estimate'];
@@ -442,16 +516,42 @@ final class GdCard extends GdSurface {
   $estimatedName=($f['Name']['resolution']??null)==='estimated';
   if(array_filter($f,fn($field)=>($field['resolution']??null)==='estimated'))
    array_unshift($effects,[$type==='classmod'?'Estimated text uses the available item parts. See inspector for assumptions.':'Estimates use the available parts and firing data. See inspector for assumptions.',null,false,'']);
+  if($native&&($f['Capacity']['display']??'')==='-'&&in_array($f['Armor segments']['estimate']??null,[0,0.0],true))$f['Armor segments']['display']='≈-';
   if(isset($f['Damage']['display']))$f['Damage']['display']=CardNumbers::compact($f['Damage']['display']);
   if($type==='heavy_weapon_gadget'&&isset($f['DPS']['display']))$f['DPS']['display']=CardNumbers::compact($f['DPS']['display']);
   $estimate=$f['DPS']['estimate']??null;
   if($type!=='heavy_weapon_gadget'&&($f['DPS']['resolution']??'')==='estimated'&&is_numeric($estimate)&&$estimate>=100000&&$estimate<1e7)
    $f['DPS']['display']='≈'.number_format(round($estimate/($estimate>=1e7?1e6:1000))).($estimate>=1e7?'M':'k');
+  // Ordinary six-digit DPS rounds. Heavy ordnance truncates independently.
+  if($native)foreach(['Recharge rate','Healing','Instant Heal','Heal Over Time'] as $label){
+   if(!isset($f[$label]['display']))continue;
+   $f[$label]['display']=preg_replace_callback('~^(≈?)([0-9,]+)(?=/s$| over |$)~u',static function($m)use($label){
+    $amount=(float)str_replace(',','',$m[2]);
+    if($label==='Recharge rate')return $amount>=1e5&&$amount<1e7?$m[1].number_format(round($amount/1000)).'k':$m[0];
+    if($amount<1e7||$amount>9007199254740991)return $m[0];
+    return $m[1].number_format(round(f32(f32($amount)/1e6))).'M';
+   },$f[$label]['display']);
+  }
+  $rawDps=$f['DPS']['value']??null;
+  if(str_starts_with($type,'weapon_')&&is_numeric($rawDps)&&$rawDps>=100000&&$rawDps<1000000&&($f['DPS']['resolution']??'')==='resolved')
+   $f['DPS']['display']=number_format(round($rawDps/1000)).'k';
   $headline=$f['DPS']??$f['Healing']??null;
+  if(($headline['label']??null)==='Healing')$headline['display']=CardNumbers::compact($headline['display']);
   $main=array_intersect_key($f,$this->spec['icons']);$wide=[];
   foreach(['Critical damage','Damage radius','Ammo per shot'] as $k)if(isset($main[$k])){$wide[]=$main[$k];unset($main[$k]);}
   if($type==='heavy_weapon_gadget'&&isset($main['Cooldown']))$main=['Cooldown'=>$main['Cooldown']]+$main;
+  if($mode==='native')foreach(['Shock','Corrosive','Fire','Radiation'] as $element){
+   $key=$element.' damage';
+   if(isset($f[$key]['display']))$f[$key]['display']=preg_replace_callback('~^≈?[0-9,]+(?= DMG/s$)~u',fn($m)=>CardNumbers::compact($m[0]),$f[$key]['display']);
+  }
+  if($native&&isset($f['Secondary elemental damage']['display'])){
+   $f['Secondary elemental damage']['display']=preg_replace_callback('~^(≈?)([0-9,]+)(?= DMG/s$)~u',static function($m){
+    $v=(float)str_replace(',','',$m[2]);
+    return $v>=1e5&&$v<1e7?$m[1].number_format(round($v/1000)).'k':$m[0];
+   },$f['Secondary elemental damage']['display']);
+  }
   $banners=$this->banners($f);
+  if($native)foreach($banners as $j=>$banner)$banners[$j][1]=preg_replace('/^Alt fire · /u','',$banner[1]);
   $firmware=count($item['presentation']['firmware'])===1?$item['presentation']['firmware'][0]:null;
   if(($f['Firmware']['resolution']??null)==='estimated'){
    foreach($item['presentation']['firmware'] as $fw)if($fw['ref']===$f['Firmware']['source']){
@@ -479,8 +579,9 @@ final class GdCard extends GdSurface {
   }
   $compact=$type==='classmod'&&count($effects)>24;
   $pending=false;
-  $native=$mode==='native';
+
   $rows=[];$height=$header+20+($main?106:0)+($wide?70:0)+(int)ceil(count($skills)/$cols)*$pitch+count($banners)*60+(!empty($firmware['name'])?82:0)+84+($redLines?count($redLines)*38+16:0);
+  $denseCores=count(array_filter($effects,fn($e)=>str_starts_with(strtolower($e[5]??''),"ui_stat'uistat_enh_core_")))>=24;
   foreach($effects as $effect){
    [$text,$file,$muted,$warning]=$effect;
    $core=$type==='enhancement'&&!$muted&&str_starts_with(strtolower($effect[5]??''),"ui_stat'uistat_enh_core_");
@@ -489,7 +590,9 @@ final class GdCard extends GdSurface {
    if($compact)$text=preg_replace('~^(\[secondary\][^\[]+\[/secondary\]) is increased by \[secondary\](\+[\d.]+%)\[/secondary\]$~','$2 $1',$text);
    $short=$compact&&!$gutter&&!$warning&&!$muted&&preg_match('/^[+-][0-9]/',$text);
    if($short){$size=20;$step=25;}
-   if($native&&!$muted){
+   if($denseCores&&str_starts_with(strtolower($effect[5]??''),"ui_stat'uistat_enh_core_")){
+    $size=$native?22:20;$step=$native?30:27;
+   }elseif($native&&!$muted){
     $size=(int)round($size*1.36);
     $step=(int)round($step*1.36);
    }
@@ -526,7 +629,10 @@ final class GdCard extends GdSurface {
     $this->sprite(self::ART.'item_card_primary_stat_background.png',$x,$y,$w-4,$dense?55:95);
     $box=imagettfbbox(($dense?23:30)*.75*$this->s,0,self::font('demi'),$rank);
     $left=$x+($w-4-($dense?56:86)-($box[2]-$box[0])/$this->s)/2;
-    $color=$this->skillBadge($file,$key,$left,$y+($dense?3:8),$dense?49:78);
+    if(!$file){
+     $this->text('?',$left+($dense?24:39),$y+($dense?35:54),$dense?23:30,0x9aabb1,'demi','center');
+     $color=0xe8edf1;
+    }else $color=$this->skillBadge($file,$key,$left,$y+($dense?3:8),$dense?49:78);
     $this->text($rank,$left+($dense?56:86),$y+($dense?35:54),$dense?23:30,$color,'demi');
    }
    $y+=$pitch;

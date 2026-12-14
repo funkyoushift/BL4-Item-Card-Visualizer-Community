@@ -174,7 +174,7 @@
     if (magazine >= 0 && (secondaryCount > 4 || !visible.some(row => row.group === visible[magazine].group &&
         row.priority > visible[magazine].priority && !row.sourceParts?.length))) {
       const mag = visible[magazine];
-      const switcher = visible.findIndex(row => /^ui_stat'uistat_lp_dad_(ps|sg)'$/i.test(row.ref) &&
+      const switcher = visible.findIndex(row => (/^ui_stat'uistat_lp_dad_(ps|sg)'$/i.test(row.ref) || (secondaryCount===3 && /^ui_stat'uistat_lp_dad_smg'$/i.test(row.ref))) &&
         row.group === mag.group && row.priority === mag.priority && row.slotOrder === mag.slotOrder);
       if (switcher > magazine) [visible[magazine], visible[switcher]] = [visible[switcher], mag];
     }
@@ -324,12 +324,43 @@
     // Native small groups move the first maximum to the end before truncation.
     const original = item.presentation.stats.filter(row => secondary.includes(row));
     // Partition in encounter order. Equal rows between the scans stay in place.
+    const group=item.presentation.stats.filter(s=>s.group?.toLowerCase()==="ui_stat_group'secondary'");
+    const clean=group.length===original.length && original.every(s=>s.visibility==='visible');
+    const pr=original.map(s=>s.priority), count=x=>pr.filter(p=>p===x).length;
+    const pearls=original.filter(s=>/^ui_stat'uistat_pearl_/i.test(s.ref)).length;
+    const family=item.identity?.type;
+    // The suppressed manufacturer participates in the pivot but consumes no slot.
+    const elementBeforePower=()=>{
+      for(const part of item.parts||[]){
+        const key=part.candidates?.length===1?part.candidates[0].key:'';
+        if(/elemental_power/i.test(key))return false;
+        if(/^part_(fire|shock|radiation|cryo|corrosive|normal)$/i.test(key))return true;
+      }
+      return false;
+    };
+    const latentManufacturer=family==='grenade_gadget' && group.length===original.length+1 &&
+      group.length<=128 && original.length>17 && group[0].visibility==='hidden' &&
+      /^ui_stat'uistat_grenade_manu_/i.test(group[0].ref) && group[0].priority===0.4 &&
+      pearls===6 && elementBeforePower() && group.slice(-6).every(s=>s.priority===-1 && /^ui_stat'uistat_pearl_/i.test(s.ref));
+    const extra=latentManufacturer || original.length<=128 && (family==='energy_shield' ||
+      (clean && family?.startsWith('weapon_') && pr[0]===-1 &&
+        ((count(-1)>=0.75*pr.length && count(10)>=2) || (count(-1)===2 && count(0.1)>0 && count(0.4)>0))) ||
+      (family==='repair_kit' && Math.min(...pr)===-1 && (clean||pr.at(-1)===0)) ||
+      (clean && family==='classmod' && (count(-1000)>=6 || (count(-1000)===5 && original.length>16)) && Math.max(...pr)<=10 && pr[0]!==-1000) ||
+      (clean && pearls===6 && (family==='grenade_gadget' || (family?.startsWith('weapon_') && count(-1)>=8 && pr.filter(v=>v>=10).length>=2))));
     if (original.length>8 && original.length<=128 &&
-        (['enhancement','heavy_weapon_gadget'].includes(item.identity?.type) ||
+        (extra || ['enhancement','heavy_weapon_gadget'].includes(item.identity?.type) ||
          (item.identity?.type==='classmod' && original.filter(row=>row.priority===-1000).length<=4) ||
+         (['energy_shield','armor_shield'].includes(item.identity?.type) && original.length<=17) ||
+         
          (item.identity?.type==='grenade_gadget' && original.length<=17)) &&
         original.every(row=>Number.isFinite(row.priority))) {
+      const split=clean && family==='classmod' && pr[0]===1 && pr.at(-1)===-1000 && count(-1000)>=5 &&
+        pr.every(v=>[1,2,-1000].includes(v)) && pr.filter((v,i)=>v===-1000 && pr[i-1]!==-1000).length===2;
+      const stable=clean && family==='grenade_gadget' && pearls===6 && Math.min(...pr)>=-1 &&
+        count(0.3)>=pearls && pr.slice(-6).every(v=>v===-1);
       const sortGroup = rows => {
+        if(stable && rows.length<=8)return rows.sort((a,b)=>a.priority-b.priority);
         if (rows.length<=8) {
           for (let j=rows.length-1;j>0;j--) {
             let k=0;
@@ -343,19 +374,19 @@
         let l=1,h=rows.length-1;
         while(l<=h){
           while(l<rows.length && rows[l].priority<=rows[0].priority) l++;
-          while(h>0 && rows[h].priority>=rows[0].priority) h--;
+          while((split?h>=l:h>0) && rows[h].priority>=rows[0].priority) h--;
           if(l<h) [rows[l],rows[h]]=[rows[h],rows[l]];
         }
         [rows[0],rows[h]]=[rows[h],rows[0]];
         return [...sortGroup(rows.slice(0,h)),...rows.slice(h,l),...sortGroup(rows.slice(l))];
       };
-      sortGroup(original).forEach((row,i)=>sourceRanks.set(row,i));
+      sortGroup(latentManufacturer ? group : original).filter(row=>row.visibility!=='hidden').forEach((row,i)=>sourceRanks.set(row,i));
     }
     const topCount = original.filter(row=>row.priority===-1).length;
     const limitedGroup = original.every(row=>row.priority>=-1 && row.priority<=1);
-    const smallWeapon = limitedGroup && ((original.length===5 && topCount>0 && topCount<=2) ||
+    const smallWeapon = (clean && ((original.length>=7 && topCount===3) || count(0.4)>=3)) || limitedGroup && ((original.length===5 && topCount>0 && topCount<=2 || original.length===5 && topCount===3 && count(1)===1 && count(0)===1 && group.length>original.length) ||
       (original.length===6 && topCount===4 && original.some(row=>row.priority===1) && original.some(row=>row.priority===0)));
-    if (original.length >= 5 && original.length <= 8 && item.identity?.type &&
+    if ((original.length >= 5 || (clean && family==="heavy_weapon_gadget" && original.length===4 && count(0.4)===3)) && original.length <= 8 && item.identity?.type &&
         (!item.identity.type.startsWith('weapon_') || smallWeapon) && original.every(row => Number.isFinite(row.priority)) &&
         !original.some(row => /^ui_stat'uistat_classmod_stat_/i.test(row.ref) && item.identity.type.endsWith('_shield'))) {
       for (let j=original.length-1;j>0;j--) {

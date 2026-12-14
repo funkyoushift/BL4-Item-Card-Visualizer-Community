@@ -129,6 +129,10 @@ function shieldProperties(model, tableValue, readEffective, operationEvidence = 
         part.slots.includes('body') && !part.external && part.copies === 1).map(part => part.key.toLowerCase()));
       const body = initializers.filter(input => bodyParts.has(input.part.toLowerCase()));
       const defaultValue = initializers.filter(input => input.part.toLowerCase() === manufacturer);
+      // An absent unique armor cell leaves the manufacturer's segment count intact.
+      if(initializers.length===2 && defaultValue.length===1 && initializers.some(e=>e.tableCell==='absent' &&
+        e.explicit?.columnname==='ArmorSegments' && /^gbx_ue_data_table'Unique_Shield_Armor_/i.test(e.explicit.datatable)) &&
+        Number.isInteger(defaultValue[0].cookedValue) && defaultValue[0].cookedValue>0) candidate=defaultValue[0].cookedValue;
       if (initializers.length === 2 && body.length === 1 && defaultValue.length === 1) {
         const override = effectValue(body[0]);
         if (Number.isInteger(override) && override >= 0) {

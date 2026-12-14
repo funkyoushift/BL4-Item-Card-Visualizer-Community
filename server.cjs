@@ -472,7 +472,11 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false } = 
     const hp=scaled('health'), instant=fraction('health_instant_pct'), timed=fraction('health_over_time_pct');
     if (!fixedHealingSuppression(aspects) && hp>0 && Number.isFinite(instant)) {
       kitPreview.set('Instant Heal',hp*instant);
-      if (Number.isFinite(timed)) kitPreview.set('Healing',hp*(instant+timed));
+      if (Number.isFinite(timed)) {
+        kitPreview.set('Healing',hp*(instant+timed));
+        kitPreview.set('timed',hp*timed);
+        kitPreview.set('duration',scaled('duration'));
+      }
     }
   }
   if (model.identity.type === 'repair_kit' && completeContext && !composition.unresolved) {
@@ -848,6 +852,14 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false } = 
       ref.toLowerCase() === "ui_stat'uistat_shield_element_resist_momento'"));
     const source = special ? "attribute'ui_attr_momento_element_resist'" :
       "attribute'shield_elemental_damage_reduction'";
+    const overrides=primaryEffects.get(source)||[];
+    const shared=overrides[0]?.cookedValue;
+    if(!special && elements.length>1 && overrides.length===elements.length && Number.isFinite(shared) && shared<0 &&
+       overrides.every(e=>e.operation==='OverrideBaseValue' && e.cookedValue===shared && !e.reasons?.length)){
+      shieldFields.push({label:'Elemental resistance',element:elements[0].value.damagetype.split("'")[1],
+        display:'≈+'+Math.round(-100*shared)+'% Resist',source,value:null,estimate:-100*shared,
+        status:'unresolved',resolution:'estimated',assumption:'Identical shield resistance overrides. The first damage type is the estimated banner element.'});
+    }
     const resistance = elements.length === 1 ? readEffective(source) : null;
     if (Number.isFinite(resistance) && resistance < 0) {
       const element = elements[0].value.damagetype.split("'")[1];
@@ -890,6 +902,12 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false } = 
   const presentation = resolveText([...selected, { uistats: inventoryStats }], grenade ? naming : null,
     inventory.chain.some(entry => entry.definition.inv === 'Weapon') ? naming : null, level, aspects,
     (reference, purpose) => {
+      // Identical payload duration overrides agree irrespective of application order.
+      if(purpose==='display-duration' && completeContext){
+        const entries=primaryEffects.get(reference.toLowerCase())||[],v=entries[0]?.cookedValue;
+        return entries.length>1 && Number.isFinite(v) && v>0 && entries.every(e=>e.operation==='OverrideBaseValue' &&
+          !e.sourceAttribute && !e.reasons?.length && e.cookedValue===v) ? v : null;
+      }
       // Grasp reads a Replicator count. Without a base, even repeated bonuses display zero.
       // Keep this interpretation out of predicates and gameplay calculations.
       if (purpose === 'display-count' && reference.toLowerCase() === "attribute'weapon_ted_replicator'" && completeContext) {
@@ -944,7 +962,7 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false } = 
         }
         // Spread launchers use the same damage path when their projectile count also resolves.
         return attribute === "attribute'weapon_damage'" &&
-          (/^Underbarrel_(Rcokets|Rockets|Airstrike|Seeker|BuffDrone|Mine|Beam_Tosser|Taser|SwarmGrenade|Knife|Blowback|SpaceLaser|KillDrone)$/i.test(alternateModeTrace?.tag || '') ||
+          (/^Underbarrel_(Rcokets|Rockets?|EnergyBurst|Airstrike|Seeker|BuffDrone|Mine|Beam_Tosser|Taser|SwarmGrenade|Knife|Blowback|SpaceLaser|KillDrone)$/i.test(alternateModeTrace?.tag || '') ||
             (/^Underbarrel_(Shotgun|Shrapnel)$/i.test(alternateModeTrace?.tag || '') &&
               alternateModeTrace.projectileCount > 1) ||
             (alternateModeTrace?.tag === 'Underbarrel_Grenade' &&
@@ -1389,6 +1407,19 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false } = 
         }) : []),
       ...presentation.properties, ...resolveBalances(parts).filter(field =>
         !weaponPrimaryCandidate || field.label !== 'Projectiles per shot')] };
+  // The mutually exclusive timed-heal widgets test the same pool against zero.
+  const timedRows=presentation.stats.filter(s=>/^ui_stat'uistat_repkit_heal_over_time(?:_zero)?'$/i.test(s.ref));
+  const timedPool=kitPreview.get('timed'), duration=kitPreview.get('duration');
+  if(timedRows.length===2 && timedRows.every(s=>s.visibility==='unresolved') &&
+    Number.isFinite(timedPool) && timedPool>=0.5 && timedPool<1e9 && Number.isFinite(duration) && duration>=0.5 && duration<1e5){
+    const n=Math.round(timedPool),unit=n>=1e7?1e6:n>=1e5?1000:1;
+    const suffix=' over '+Math.round(duration)+'s';
+    const pos=result.properties.findIndex(f=>f.label==='Cooldown');
+    result.properties.splice(pos<0?result.properties.length:pos,0,{label:'Heal Over Time',value:null,estimate:timedPool,
+      display:'≈'+Math.floor(n/unit).toLocaleString('en-US')+(unit===1?'':unit===1000?'k':'M')+suffix,
+      full:'≈'+n.toLocaleString('en-US')+suffix,resolution:'estimated',status:'unresolved',
+      assumption:'Uses the direct timed healing fraction and duration. Mixed composition inheritance is uncertain.'});
+  }
   for (const field of result.properties) {
     if (!['Radius','Damage radius','Cooldown'].includes(field.label)) continue;
     const match=/^([0-9,]+) ?(cm|s)$/.exec(field.display);

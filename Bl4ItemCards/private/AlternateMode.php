@@ -58,7 +58,7 @@ final class AlternateMode {
     ($resolver->power->constant??null)==1&&!isset($resolver->scalar)&&!isset($resolver->offset)&&is_numeric($resolver->multiplier->postscale??null))
    return f32($damage*(float)$resolver->multiplier->postscale);
   if($key!=="attribute'weapon_damage'")return null;
-  if(preg_match('/^Underbarrel_(Rcokets|Rockets|Airstrike|Seeker|BuffDrone|Mine|Beam_Tosser|Taser|SwarmGrenade|Knife|Blowback|SpaceLaser|KillDrone)$/i',$tag)||
+  if(preg_match('/^Underbarrel_(Rcokets|Rockets?|EnergyBurst|Airstrike|Seeker|BuffDrone|Mine|Beam_Tosser|Taser|SwarmGrenade|Knife|Blowback|SpaceLaser|KillDrone)$/i',$tag)||
    (preg_match('/^Underbarrel_(Shotgun|Shrapnel)$/i',$tag)&&$t['projectileCount']>1)||
    ($tag==='Underbarrel_Grenade'&&($t['projectileBase']===null||$t['projectileCount']>1)))return $damage;
   return null;

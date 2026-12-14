@@ -8,7 +8,7 @@
     return String(value || 'Unknown').replace(/^[^']+'([^']+)'$/, '$1').replaceAll('_', ' ');
   }
 
-  // Six-digit DPS labels truncate in the native headline. Other
+  // Ordinary six-digit DPS rounds. Heavy ordnance uses compactCardNumber. Other
   // magnitudes and capacity labels have separate formatting evidence.
   // Display only. Unit transitions follow the provisional magazine bands.
   function compactCardNumber(text) {
@@ -29,7 +29,7 @@
       return number.format(Math.round(value / (millions ? 1000000 : 1000))) + (millions ? 'M' : 'k');
     }
     return Number.isFinite(value) && value >= 100000 && value < 1000000
-      ? Math.trunc(value / 1000) + 'k' : null;
+      ? number.format(Math.round(value / 1000)) + 'k' : null;
   }
 
   function compactMagazine(value) {
@@ -174,7 +174,7 @@
     if (magazine >= 0 && (secondaryCount > 4 || !visible.some(row => row.group === visible[magazine].group &&
         row.priority > visible[magazine].priority && !row.sourceParts?.length))) {
       const mag = visible[magazine];
-      const switcher = visible.findIndex(row => /^ui_stat'uistat_lp_dad_(ps|sg)'$/i.test(row.ref) &&
+      const switcher = visible.findIndex(row => (/^ui_stat'uistat_lp_dad_(ps|sg)'$/i.test(row.ref) || (secondaryCount===3 && /^ui_stat'uistat_lp_dad_smg'$/i.test(row.ref))) &&
         row.group === mag.group && row.priority === mag.priority && row.slotOrder === mag.slotOrder);
       if (switcher > magazine) [visible[magazine], visible[switcher]] = [visible[switcher], mag];
     }
@@ -324,12 +324,43 @@
     // Native small groups move the first maximum to the end before truncation.
     const original = item.presentation.stats.filter(row => secondary.includes(row));
     // Partition in encounter order. Equal rows between the scans stay in place.
+    const group=item.presentation.stats.filter(s=>s.group?.toLowerCase()==="ui_stat_group'secondary'");
+    const clean=group.length===original.length && original.every(s=>s.visibility==='visible');
+    const pr=original.map(s=>s.priority), count=x=>pr.filter(p=>p===x).length;
+    const pearls=original.filter(s=>/^ui_stat'uistat_pearl_/i.test(s.ref)).length;
+    const family=item.identity?.type;
+    // The suppressed manufacturer participates in the pivot but consumes no slot.
+    const elementBeforePower=()=>{
+      for(const part of item.parts||[]){
+        const key=part.candidates?.length===1?part.candidates[0].key:'';
+        if(/elemental_power/i.test(key))return false;
+        if(/^part_(fire|shock|radiation|cryo|corrosive|normal)$/i.test(key))return true;
+      }
+      return false;
+    };
+    const latentManufacturer=family==='grenade_gadget' && group.length===original.length+1 &&
+      group.length<=128 && original.length>17 && group[0].visibility==='hidden' &&
+      /^ui_stat'uistat_grenade_manu_/i.test(group[0].ref) && group[0].priority===0.4 &&
+      pearls===6 && elementBeforePower() && group.slice(-6).every(s=>s.priority===-1 && /^ui_stat'uistat_pearl_/i.test(s.ref));
+    const extra=latentManufacturer || original.length<=128 && (family==='energy_shield' ||
+      (clean && family?.startsWith('weapon_') && pr[0]===-1 &&
+        ((count(-1)>=0.75*pr.length && count(10)>=2) || (count(-1)===2 && count(0.1)>0 && count(0.4)>0))) ||
+      (family==='repair_kit' && Math.min(...pr)===-1 && (clean||pr.at(-1)===0)) ||
+      (clean && family==='classmod' && (count(-1000)>=6 || (count(-1000)===5 && original.length>16)) && Math.max(...pr)<=10 && pr[0]!==-1000) ||
+      (clean && pearls===6 && (family==='grenade_gadget' || (family?.startsWith('weapon_') && count(-1)>=8 && pr.filter(v=>v>=10).length>=2))));
     if (original.length>8 && original.length<=128 &&
-        (['enhancement','heavy_weapon_gadget'].includes(item.identity?.type) ||
+        (extra || ['enhancement','heavy_weapon_gadget'].includes(item.identity?.type) ||
          (item.identity?.type==='classmod' && original.filter(row=>row.priority===-1000).length<=4) ||
+         (['energy_shield','armor_shield'].includes(item.identity?.type) && original.length<=17) ||
+         
          (item.identity?.type==='grenade_gadget' && original.length<=17)) &&
         original.every(row=>Number.isFinite(row.priority))) {
+      const split=clean && family==='classmod' && pr[0]===1 && pr.at(-1)===-1000 && count(-1000)>=5 &&
+        pr.every(v=>[1,2,-1000].includes(v)) && pr.filter((v,i)=>v===-1000 && pr[i-1]!==-1000).length===2;
+      const stable=clean && family==='grenade_gadget' && pearls===6 && Math.min(...pr)>=-1 &&
+        count(0.3)>=pearls && pr.slice(-6).every(v=>v===-1);
       const sortGroup = rows => {
+        if(stable && rows.length<=8)return rows.sort((a,b)=>a.priority-b.priority);
         if (rows.length<=8) {
           for (let j=rows.length-1;j>0;j--) {
             let k=0;
@@ -343,19 +374,19 @@
         let l=1,h=rows.length-1;
         while(l<=h){
           while(l<rows.length && rows[l].priority<=rows[0].priority) l++;
-          while(h>0 && rows[h].priority>=rows[0].priority) h--;
+          while((split?h>=l:h>0) && rows[h].priority>=rows[0].priority) h--;
           if(l<h) [rows[l],rows[h]]=[rows[h],rows[l]];
         }
         [rows[0],rows[h]]=[rows[h],rows[0]];
         return [...sortGroup(rows.slice(0,h)),...rows.slice(h,l),...sortGroup(rows.slice(l))];
       };
-      sortGroup(original).forEach((row,i)=>sourceRanks.set(row,i));
+      sortGroup(latentManufacturer ? group : original).filter(row=>row.visibility!=='hidden').forEach((row,i)=>sourceRanks.set(row,i));
     }
     const topCount = original.filter(row=>row.priority===-1).length;
     const limitedGroup = original.every(row=>row.priority>=-1 && row.priority<=1);
-    const smallWeapon = limitedGroup && ((original.length===5 && topCount>0 && topCount<=2) ||
+    const smallWeapon = (clean && ((original.length>=7 && topCount===3) || count(0.4)>=3)) || limitedGroup && ((original.length===5 && topCount>0 && topCount<=2 || original.length===5 && topCount===3 && count(1)===1 && count(0)===1 && group.length>original.length) ||
       (original.length===6 && topCount===4 && original.some(row=>row.priority===1) && original.some(row=>row.priority===0)));
-    if (original.length >= 5 && original.length <= 8 && item.identity?.type &&
+    if ((original.length >= 5 || (clean && family==="heavy_weapon_gadget" && original.length===4 && count(0.4)===3)) && original.length <= 8 && item.identity?.type &&
         (!item.identity.type.startsWith('weapon_') || smallWeapon) && original.every(row => Number.isFinite(row.priority)) &&
         !original.some(row => /^ui_stat'uistat_classmod_stat_/i.test(row.ref) && item.identity.type.endsWith('_shield'))) {
       for (let j=original.length-1;j>0;j--) {
@@ -397,6 +428,8 @@
         }
         return {
         ref: row.ref,
+        nativeVisible:row.visibility==='visible',
+        nativeRich:row.display || row.cookedText || richText.split('  ×')[0],
         group: row.group,
         icon: row.icon,
         textState: row.textState,
@@ -457,6 +490,34 @@
     const identity = headerLine?.display ? { ...item.identity, typeLabel:headerLine.display } : item.identity;
     return {
       title, nameNote, level, effects, hiddenEffects,
+      // Only intact manufacturer runs after licensed accessories support the tie rule.
+      orderedCoreBlock: (family?.startsWith('weapon_') || ['energy_shield','armor_shield'].includes(family)) && (()=>{
+        const seen=new Set(); let last='',ended=false;
+        for(const p of item.parts||[]){
+          const k=p.candidates?.length===1?p.candidates[0].key.toLowerCase():'';
+          const manufacturer=k.match(/^part_core_([^_]+)_/)?.[1];
+          if(!manufacturer && family.endsWith('_shield') && k.startsWith('part_unique_'))continue;
+          if(!manufacturer){if(last){ended=true;if(k.includes('licensed'))return false;}continue;}
+          if(ended || (manufacturer!==last && seen.has(manufacturer)))return false;
+          last=manufacturer;seen.add(last);
+        }
+        return !!last;
+      })(),
+      nativeCores: (family?.startsWith('weapon_') || ['heavy_weapon_gadget','energy_shield','armor_shield'].includes(family)) ?
+        item.presentation.stats.filter(s=>s.visibility==='visible' && s.sourceParts?.length && s.group?.toLowerCase()==="ui_stat_group'primary'" &&
+          /^ui_stat'uistat_enh_core_/i.test(s.ref) && (s.display || s.cookedText)).map(s=>({
+           ref:s.ref,group:s.group,icon:s.icon,richText:s.display||s.cookedText,text:plainText(s.display||s.cookedText),resolved:true,note:''})) : [],
+      nativeGrants:(item.classModPassives?.bonuses || []).map(b=>({key:b.key,points:b.points,empty:b.emptyCoordinate || !b.presentation?.icon,cap:b.maxRank ?? b.skillNode?.maxProgressPoints})),
+      nativeText: (() => {
+        const rows=item.presentation.stats.filter(s=>s.group?.toLowerCase()==="ui_stat_group'text'" && s.visibility==='visible');
+        const n=rows.length;
+        if(!n || n>128 || new Set(rows.map(s=>s.ref)).size!==n ||
+          !rows.every(s=>s.priority===-1000 && s.textState==='resolved' && /^ui_stat'uistat_cm_/i.test(s.ref))) return null;
+        const legend=item.presentation.classLegendary;
+        const s=legend?.status==='resolved'?rows.find(r=>r.ref===legend.headline):rows[n===1?0:n<=8?1:Math.floor(n/2)];
+        const richText=s?.display || s?.cookedText;
+        return richText?{ref:s.ref,group:s.group,icon:s.icon,resolved:true,richText,text:plainText(richText),note:''}:null;
+      })(),
       parts: includeParts ? partBreakdown(item) : [], identity:
         projected ? { ...identity, rarity:projected.estimate, typeLabel:projected.display+' · '+identity.typeLabel } : identity,
       typeIcon: typeIcons.length === 1 ? typeIcons[0] : null,
@@ -642,8 +703,82 @@
     return { primary, dps, healing, headline, wideTiles, mainTiles };
   }
 
+  function nativeEffectText(text,ref,timed) {
+    // Preserve raw amounts in the inspector. Native damage prose rounds thousands.
+    if(/^ui_stat'uistat_(?:ub_tor_sg_01|rocketreload_desc|firewall_desc)'$/i.test(ref))
+      text=text.replace(/\b(\d{1,3}(?:,\d{3})+)(?= Damage\b)/g,(s,n)=>{
+        const amount=Number(n.replaceAll(',',''));
+        return amount>=1e5 && amount<1e7 ? number.format(Math.round(amount/1000))+'k' : s;
+      });
+    if(timed && /^ui_stat'uistat_repkit_aug_(?:uni_shinywarpaint|u_alldmg|o_firerate)'$/i.test(ref))
+      text=text.replace('?s','≈'+timed+'s');
+    return text;
+  }
+
+  function nativeView(card) {
+    const timed=card.fields.find(f=>f.label==='Heal Over Time' && f.resolution==='estimated')?.display?.match(/ over (\d+)s$/)?.[1];
+    let secondary=0;
+    const effects=[...(card.nativeCores||[])];
+    const weapon=card.identity?.type?.startsWith('weapon_');
+    if(weapon || ['energy_shield','armor_shield'].includes(card.identity?.type)){
+      if(weapon && effects.length<=4) effects.reverse();
+      // Empirical tied Primary permutations reproduced across multiple weapon families
+      // and source reversals. Leave unsupported sizes in encounter order.
+      const n=effects.length, span=(a,b)=>Array.from({length:b-a},(_,i)=>a+i);
+      let order=null;
+      if(weapon){
+        if(n===6)order=[3,5,4,2,1,0];
+        if(n===7)order=[4,6,5,3,2,0,1];
+        if(n===8)order=[0,1,7,6,3,5,2,4];
+        if(n===9)order=[0,1,2,8,7,6,5,4,3];
+        if(n===10)order=[1,2,9,8,6,0,7,5,3,4];
+        if(n===11)order=[1,2,3,0,10,9,8,5,7,6,4];
+        if(n===12)order=[2,3,11,10,8,0,1,9,7,4,5,6];
+        // Larger ties split into two contiguous runs around the numeric primary slots.
+        if(n!==14 && n>=13 && n<=44 && (!(n%2)||n<=19)){
+          const m=Math.floor(n/2)-4;
+          order=n%2 ? [m,m+1,m+2,m-1,n-1,n-2,n-3,...span(0,m-1),n-6,n-4,n-5,...span(m+3,n-6)]
+            : [m,m+1,n-1,n-2,n-3,n-4,...span(0,m),n-6,n-5,...span(m+2,n-6)];
+        }
+      }else if((n===11 || n===43) && n%2){
+        const m=(n-5)/2;
+        order=[m+1,m,...span(0,m),n-2,n-1,...span(m+2,n-2)];
+      }
+      if(order && card.orderedCoreBlock && new Set(effects.map(e=>e.ref)).size===effects.length)
+        effects.splice(0,effects.length,...order.map(i=>effects[i]));
+    }
+    for(const e of card.effects){
+      if(e.nativeVisible===false || (card.nativeText && e.group?.toLowerCase()==="ui_stat_group'text'")) continue;
+      if(e.group?.toLowerCase()==="ui_stat_group'secondary'" && ++secondary>4) continue;
+      const richText=e.nativeRich && nativeEffectText(e.nativeRich,e.ref,timed);
+      const estimated=richText && richText!==e.nativeRich && richText.includes('≈');
+      effects.push(richText?{...e,richText,text:plainText(richText),note:e.resolved?'':estimated?'Estimated duration from mixed Repkit modifiers.':e.note}:e);
+    }
+    if(card.nativeText)effects.push(card.nativeText);
+    const replacements=new Map();
+    const emptyShield=card.fields.some(f=>f.label==='Capacity' && f.display==='-');
+    for(const f of card.fields){
+      if(['Recharge rate','Healing','Instant Heal','Heal Over Time'].includes(f.label)){
+        const display=f.display.replace(/^(≈?)([0-9,]+)(?=\/s$| over |$)/,(s,p,t)=>{
+          const n=Number(t.replaceAll(',',''));
+          if(f.label==='Recharge rate')return n>=1e5 && n<1e7?p+number.format(Math.round(n/1000))+'k':s;
+          return n>=1e7 && Number.isSafeInteger(n)?p+number.format(Math.round(Math.fround(Math.fround(n)/1e6)))+'M':s;
+        });
+        if(display!==f.display)replacements.set(f,{...f,display});
+      }
+      if(emptyShield && f.label==='Armor segments' && f.estimate===0)replacements.set(f,{...f,display:'≈-'});
+      if(f.label==='Secondary elemental damage')replacements.set(f,{...f,display:f.display.replace(/^(≈?)([0-9,]+)(?= DMG\/s$)/,(s,p,t)=>{
+        const v=Number(t.replaceAll(',',''));
+        return v>=1e5 && v<1e7?p+number.format(Math.round(v/1000))+'k':s;
+      })});
+    }
+    const project=f=>replacements.get(f)||f;
+    return {...card,fields:card.fields.map(project),cardFields:card.cardFields?.map(project),effects,hiddenEffects:[]};
+  }
+
   async function draw(target, card, {scale = 1, presentation = 'extended'} = {}) {
     const native = presentation === 'native';
+    if(native) card=nativeView(card);
     const allEffects = [...card.effects, ...(card.hiddenEffects || [])];
     if (![1, 1.5, 2, 3].includes(scale)) throw new RangeError('Unsupported render scale');
     const canvas = { width: 850, height: 0 };
@@ -690,12 +825,12 @@
       radiation: '#f8dc5c', shock: '#739aff' };
     const elementArt = Object.hasOwn(elementColors, element) && art + `item_card_element_backing_${element}.png`;
     const elementText = elementArt && (resistance?.display || cryo?.display || (damage && chance &&
-      `${damage.display} | ${chance.display} Chance`));
+      `${native ? damage.display.replace(/^≈?[\d,]+(?= DMG\/s$)/, compactCardNumber) : damage.display} | ${chance.display} Chance`));
     const elementIcon = elementText && `_shared/assets/ico_ui_art_elemental_damage/ico_ui_art_elemental_${element}.png`;
     const secondaryCryo = card.fields.find(field => field.label === 'Secondary Cryo efficiency');
     const banners = elementText ? [{ text: elementText, backing: elementArt, icon: elementIcon, element }] : [];
     if (secondaryCryo) banners.push({
-      text: `Alt fire · ${secondaryCryo.display}`,
+      text: native ? secondaryCryo.display : `Alt fire · ${secondaryCryo.display}`,
       backing: art + 'item_card_element_backing_cryo.png',
       icon: '_shared/assets/ico_ui_art_elemental_damage/ico_ui_art_elemental_cryo.png',
       element: 'cryo',
@@ -705,7 +840,7 @@
     if (secondaryChance && Object.hasOwn(elementColors, secondaryChance.element)) {
       const { element, display, status } = secondaryChance;
       banners.push({
-        text: `Alt fire · ${secondaryDamage?.status === 'calculated' ? secondaryDamage.display : 'DPS unresolved'} | ${status === 'calculated' ? display + ' Chance' : 'Chance unresolved'}`,
+        text: `${native?'':'Alt fire · '}${secondaryDamage?.status === 'calculated' || (native && secondaryDamage?.resolution==='estimated') ? secondaryDamage.display : 'DPS unresolved'} | ${status === 'calculated' || (native && secondaryChance.resolution==='estimated') ? display + ' Chance' : 'Chance unresolved'}`,
         backing: art + `item_card_element_backing_${element}.png`,
         icon: `_shared/assets/ico_ui_art_elemental_damage/ico_ui_art_elemental_${element}.png`,
         element,
@@ -827,14 +962,24 @@
       field.label !== 'Value' && !(elementText && (resistance ? field === resistance :
         cryo ? field === cryo : field === damage || field === chance)))
       .map(field => [`${field.label}  ${field.display}`, bodyStyle]);
-    const skills = card.effects.filter(e => e.passiveKey && e.resolved && assets.get(e.icon))
+    let skills = card.effects.filter(e => e.passiveKey && e.resolved && assets.get(e.icon))
       .sort((a,b) => b.points - a.points);
-    const bodyEffects = card.effects.filter(e => !skills.includes(e));
+    if(native && card.nativeGrants){
+      const byKey=new Map(skills.map(s=>[s.passiveKey,s]));
+      skills=card.nativeGrants.map(b=>b.empty?{rank:(b.points>=0?'+':'')+b.points+(Number.isSafeInteger(b.cap)&&b.cap>0?'/'+b.cap:''),icon:''}:byKey.get(b.key)).filter(Boolean);
+    }
+    const placeholders=new Set(native ? card.nativeGrants?.filter(b=>b.empty).map(b=>b.key) : []);
+    const bodyEffects = card.effects.filter(e => !skills.includes(e) && !placeholders.has(e.passiveKey));
     if (itemType === 'classmod') bodyEffects.sort((a,b) =>
       Number(b.group === "ui_stat_group'Text'") - Number(a.group === "ui_stat_group'Text'"));
+    if(!native && card.nativeCores?.length){
+      bodyEffects.push(...card.nativeCores.map((e,i)=>i?e:{...e,note:'Mixed item. These extra descriptions do not confirm that the effects activate.'}));
+    }
+    const denseCores=bodyEffects.filter(e=>/^ui_stat'uistat_enh_core_/i.test(e.ref)).length>=24;
     for (const effect of bodyEffects) {
       const core = itemType === 'enhancement' && /^ui_stat'uistat_enh_core_/i.test(effect.ref);
-      sections.push([effect.richText, bodyStyle, true, core ? classIcon : effect.icon, false, core]);
+      const denseCore=denseCores && /^ui_stat'uistat_enh_core_/i.test(effect.ref);
+      sections.push([effect.richText, denseCore ? [native?'22px Industry, system-ui':'20px Industry, system-ui',base[1],native?30:27] : bodyStyle, true, core ? classIcon : effect.icon, false, core]);
       if (effect.note) sections.push([effect.note, note]);
     }
     for (const effect of card.hiddenEffects || []) {
@@ -978,7 +1123,7 @@
     assets.get(pips) ? 106 : 32, typeY);
     if (headline) {
       const estimatedDps = dps?.resolution==='estimated' && Number.isFinite(dps.estimate) ? dps.estimate : null;
-      const headlineText = headline.display?.includes("M") ? headline.display : estimatedDps>=100000 && estimatedDps<1e7 && itemType!=='heavy_weapon_gadget' ?
+      const headlineText = healing && !dps ? compactCardNumber(headline.display) : headline.display?.includes("M") ? headline.display : estimatedDps>=100000 && estimatedDps<1e7 && itemType!=='heavy_weapon_gadget' ?
         '≈'+number.format(Math.round(estimatedDps/(estimatedDps>=1e7?1e6:1000)))+(estimatedDps>=1e7?'M':'k') :
         dps && itemType === 'heavy_weapon_gadget' ? compactCardNumber(headline.display) : (dps && compactDps(dps.value)) ?? headline.display;
       const label = `${headlineText} ${headline.label}`;
@@ -1059,13 +1204,16 @@
       ctx.textAlign = 'center';
       ctx.font = statFont;
       ctx.fillStyle = pearl ? '#e3dbd4' : '#fff';
-      const display = field.label === 'Damage' ? compactCardNumber(field.display) :
+      const grenade=native && field.label==='Grenade damage' && /^(≈?)([0-9,]+)$/.exec(field.display);
+      const amount=grenade ? Number(grenade[2].replaceAll(',','')) : 0;
+      const display = amount>=100000 && amount<10000000 ? grenade[1]+number.format(Math.round(amount/1000))+'k' :
+        field.label === 'Damage' ? compactCardNumber(field.display) :
         field.label === 'Capacity' ? compactCapacity(field.value) ?? field.display :
         field.label === 'Magazine' ? compactMagazine(field.value) ?? field.display :
         field.label === 'Radius' ? field.display.replace(/\s+cm$/, 'cm') :
         field.label === 'Recharge delay' ? field.display.replace(/s$/, '') :
-        itemType === 'grenade_gadget' && field.label === 'Charges' && /^\d+$/.test(field.display) ?
-          `${field.display} ${field.display === '1' ? 'Charge' : 'Charges'}` : field.display;
+        itemType === 'grenade_gadget' && field.label === 'Charges' && /^≈?\d+$/.test(field.display) ?
+          `${field.display} ${/^≈?1$/.test(field.display) ? 'Charge' : 'Charges'}` : field.display;
       drawLabel(display,
         center, y + 65, tileWidth - 8);
     });
@@ -1083,7 +1231,8 @@
       ctx.fillStyle = skill.icon.includes('_green_') ? '#87d879' :
         skill.icon.includes('_blue_') ? '#43c3c8' : '#e8edf1';
       const left = x + (w - 4 - 86 - ctx.measureText(skill.rank).width) / 2;
-      image(skill.icon, left, top + 8, 78, 78);
+      if(skill.icon) image(skill.icon, left, top + 8, 78, 78);
+      else drawLabel('?',left+32,top+31);
       drawLabel(skill.rank, left + 86, top + 31);
     });
     let y = bodyTop;
@@ -1205,7 +1354,7 @@
     signature(ctx, canvas.width - 32, canvas.height - 44);
   }
 
-  const api = { model, draw, signature, compactCardNumber, compactDps, compactMagazine, compactCapacity, isCardEffect, tertiaryStats, statLayout };
+  const api = { model, nativeView, nativeEffectText, draw, signature, compactCardNumber, compactDps, compactMagazine, compactCapacity, isCardEffect, tertiaryStats, statLayout };
   if (typeof module !== 'undefined') module.exports = api;
   else scope.Bl4CardView = api;
 })(globalThis);

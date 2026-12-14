@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
 final class EffectOrder {
- private static function partition(array $a,callable $p):array{
+ private static function partition(array $a,callable $p,bool $split=false,bool $stable=false):array{
   $n=count($a);
   if($n<=8){
+   if($stable){usort($a,fn($x,$y)=>$p($x)<=>$p($y));return $a;}
    for($j=$n-1;$j>0;$j--){
     $k=0;for($i=1;$i<=$j;$i++)if($p($a[$i])>$p($a[$k]))$k=$i;
     [$a[$j],$a[$k]]=[$a[$k],$a[$j]];
@@ -14,11 +15,11 @@ final class EffectOrder {
   $l=1;$h=$n-1;
   while($l<=$h){
    while($l<$n&&$p($a[$l])<=$p($a[0]))$l++;
-   while($h>0&&$p($a[$h])>=$p($a[0]))$h--;
+   while(($split?$h>=$l:$h>0)&&$p($a[$h])>=$p($a[0]))$h--;
    if($l<$h)[$a[$l],$a[$h]]=[$a[$h],$a[$l]];
   }
   [$a[0],$a[$h]]=[$a[$h],$a[0]];
-  return array_merge(self::partition(array_slice($a,0,$h),$p),array_slice($a,$h,$l-$h),self::partition(array_slice($a,$l),$p));
+  return array_merge(self::partition(array_slice($a,0,$h),$p,$split,$stable),array_slice($a,$h,$l-$h),self::partition(array_slice($a,$l),$p,$split,$stable));
  }
  static function sort(array &$rows,array $stats,string $type,array $parts=[]):void{
   $single=fn($i)=>count($rows[$i][6]['sourceParts'])===1;
@@ -27,7 +28,8 @@ final class EffectOrder {
   $sec=array_filter($rows,$secondary);
   foreach($rows as $idx=>$r){
    if(strtolower($r[5])==="ui_stat'uistat_lp_bor_mag'"&&(count($sec)>4||!array_filter($rows,fn($x)=>$x[6]['group']===$r[6]['group']&&$x[6]['priority']>$r[6]['priority']&&!$x[6]['sourceParts']))){
-    foreach($rows as $j=>$other)if(preg_match("/^ui_stat'uistat_lp_dad_(ps|sg)'$/i",$other[5])&&$tied($r,$other)){
+    foreach($rows as $j=>$other)if((preg_match("/^ui_stat'uistat_lp_dad_(ps|sg)'$/i",$other[5])||
+       (count($sec)===3&&strtolower($other[5])==="ui_stat'uistat_lp_dad_smg'"))&&$tied($r,$other)){
      if($j>$idx)[$rows[$j],$rows[$idx]]=[$r,$other];break;
     }
     break;
@@ -94,17 +96,50 @@ final class EffectOrder {
     foreach($ties as $index=>$i)$rank[$i]=-$index;
   }
   // Preserve the original UI-stat order before the small-group selection pass.
-  if($n>8&&$n<=128&&(in_array($type,['enhancement','heavy_weapon_gadget'],true)||($type==='classmod'&&count(array_filter($sec,fn($i)=>$p($i)==-1000))<=4)||($type==='grenade_gadget'&&$n<=17))&&
+  $ordered=array_values(array_filter($stats,fn($s)=>strtolower($s['group']??'')==="ui_stat_group'secondary'"));
+  $visible=array_values(array_filter($ordered,fn($s)=>$s['visibility']==='visible'));
+  $clean=$n>0&&count($visible)===$n&&count($ordered)===$n;
+  $pr=array_column($visible,'priority');
+  $counts=fn($priority)=>count(array_keys($pr,$priority));
+  $pearls=count(array_filter($visible,fn($s)=>str_starts_with(strtolower($s['ref']),"ui_stat'uistat_pearl_")));
+  // Qualify the whole priority group before the four-row display limit.
+  // Include the suppressed manufacturer for partitioning only.
+  $elementBeforePower=false;
+  if($type==='grenade_gadget'&&$pearls===6)foreach($parts as $part){
+   $key=count($part['candidates']??[])===1?$part['candidates'][0]['key']:'';
+   if(stripos($key,'elemental_power')!==false)break;
+   if(preg_match('/^part_(fire|shock|radiation|cryo|corrosive|normal)$/i',$key)){$elementBeforePower=true;break;}
+  }
+  $latent=$elementBeforePower&&$type==='grenade_gadget'&&$n>17&&count($ordered)===$n+1&&count($ordered)<=128&&
+   $ordered[0]['visibility']==='hidden'&&preg_match("/^ui_stat'uistat_grenade_manu_/i",$ordered[0]['ref'])&&
+   ($ordered[0]['priority']??null)==0.4&&$pearls===6&&
+   !array_filter(array_slice($ordered,-6),fn($s)=>$s['priority']!=-1||!preg_match("/^ui_stat'uistat_pearl_/i",$s['ref']));
+  $extra=$latent||$pr&&count($pr)===$n&&(
+    $type==='energy_shield'||
+    ($clean&&str_starts_with($type,'weapon_')&&$pr[0]==-1&&(
+     ($counts(-1)>=0.75*$n&&$counts(10)>=2)||($counts(-1)===2&&$counts(0.1)>0&&$counts(0.4)>0)))||
+    ($type==='repair_kit'&&min($pr)==-1&&($clean||end($pr)==0))||
+    ($clean&&$type==='classmod'&&($counts(-1000)>=6||($counts(-1000)===5&&$n>16))&&max($pr)<=10&&$pr[0]!=-1000)||
+    ($clean&&$pearls===6&&($type==='grenade_gadget'||(str_starts_with($type,'weapon_')&&$counts(-1)>=8&&count(array_filter($pr,fn($v)=>$v>=10))>=2))));
+  if($n>8&&$n<=128&&($extra||in_array($type,['enhancement','heavy_weapon_gadget'],true)||($type==='classmod'&&count(array_filter($sec,fn($i)=>$p($i)==-1000))<=4)||(in_array($type,['energy_shield','armor_shield'],true)&&$n<=17)||($type==='grenade_gadget'&&$n<=17))&&
      !array_filter($sec,fn($i)=>!is_numeric($p($i)))){
    $index=array_flip(array_column($stats,'ref'));
    usort($sec,fn($a,$b)=>$index[$rows[$a][5]]<=>$index[$rows[$b][5]]);
-   $rank=array_flip(self::partition($sec,$p));
+   $split=$clean&&$type==='classmod'&&$pr[0]==1&&end($pr)==-1000&&$counts(-1000)>=5&&
+    count(array_filter($pr,fn($v)=>!in_array($v,[1,2,-1000])))===0&&count(array_filter(array_keys($pr),fn($i)=>$i>0&&$pr[$i]==-1000&&$pr[$i-1]!=-1000))===2;
+   $stable=$clean&&$type==='grenade_gadget'&&$pearls===6&&min($pr)>=-1&&$counts(0.3)>=$pearls&&count(array_filter(array_slice($pr,-6),fn($v)=>$v==-1))===6;
+   if($latent){
+    $sequence=self::partition(array_merge([-1],$sec),fn($i)=>$i===-1?0.4:$p($i));
+    $rank=array_flip(array_values(array_diff($sequence,[-1])));
+   }else $rank=array_flip(self::partition($sec,$p,$split,$stable));
   }
   $priorities=array_map($p,$sec);
   $topCount=count(array_keys($priorities,-1));
   $smallWeapon=$priorities&&min($priorities)>=-1&&max($priorities)<=1&&
-    (($n===5&&$topCount>0&&$topCount<=2)||($n===6&&$topCount===4&&in_array(1,$priorities)&&in_array(0,$priorities)));
-  if($n>=5&&$n<=8&&$type!==''&&(!str_starts_with($type,'weapon_')||$smallWeapon)&&
+    (($n===5&&$topCount>0&&$topCount<=2||$n===5&&$topCount===3&&$counts(1)===1&&$counts(0)===1&&count($ordered)>$n)||($n===6&&$topCount===4&&in_array(1,$priorities)&&in_array(0,$priorities)));
+  $smallWeapon=$smallWeapon||($clean&&(($n>=7&&$topCount===3)||$counts(0.4)>=3));
+  $smallHeavy=$clean&&$type==='heavy_weapon_gadget'&&$n===4&&$counts(0.4)===3;
+  if(($smallHeavy||$n>=5)&&$n<=8&&$type!==''&&(!str_starts_with($type,'weapon_')||$smallWeapon)&&
      !array_filter($sec,fn($i)=>!is_numeric($p($i))||(str_ends_with($type,'_shield')&&preg_match("/^ui_stat'uistat_classmod_stat_/i",$rows[$i][5])))){
    $index=array_flip(array_column($stats,'ref'));
    usort($sec,fn($a,$b)=>$index[$rows[$a][5]]<=>$index[$rows[$b][5]]);

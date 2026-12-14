@@ -45,7 +45,7 @@ final class ClassSkills {
   }
   if($body&&$ok){sort($rolls);return $rolls[0][2];}
   if($complete&&!$one&&!$three&&str_starts_with($b[$first]['node'],'Trunk -')&&$cap($first)===5){
-   $branch=array_values(array_filter($indices,fn($i)=>str_starts_with($b[$i]['node'],'Branch -')&&$cap($i)===3&&$points[$i]<3&&$points[$i]*5>$max*3));
+   $branch=array_values(array_filter($indices,fn($i)=>(str_starts_with($b[$i]['node'],'Branch -')||($max===2&&$points[$i]===$max&&!strcasecmp($b[$i]['graph'],$b[$first]['graph'])))&&$cap($i)===3&&$points[$i]<3&&$points[$i]*5>$max*3));
    if(count($branch)===1)return $branch[0];
   }
   if($one)return count($one)===1?$one[0]:null;

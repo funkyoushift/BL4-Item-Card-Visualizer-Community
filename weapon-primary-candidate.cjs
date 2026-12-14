@@ -919,7 +919,7 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
   const scaledCharge = chargeOverhead > 0 ?
     applyPoints(chargeOverhead, 'fire_rate', 'Charge_Time', -1) : chargeOverhead;
   // Two independent rolls across levels support the default step in this scope.
-  const stockDefaultStep = Boolean(stockReload && usesRipperCharge && chargeCell?.status === "absent" && chargeAddress?.rowname?.toLowerCase() === "mal_sr" && chargeOverhead > 0);
+  const stockDefaultStep = Boolean(usesRipperCharge && chargeCell?.status === "absent" && chargeAddress?.rowname?.toLowerCase() === "mal_sr" && chargeOverhead > 0);
   const chargeScaleUnverified = Boolean(!stockDefaultStep && stockReload && usesRipperCharge &&
     Number.isFinite(scaledCharge) && scaledCharge !== chargeOverhead);
   const compareCharge = chargeScaleUnverified ? null : stockDefaultStep ?
@@ -1021,7 +1021,12 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
   // Short Ripper cycles with ordinary ammo costs can use scaled charge as an estimate.
   const shortRipper = !showsCyclicRate && burstCount === 1 && [1,2].includes(shotCost) &&
     kinds.includes('borg_charge') && kinds.every(k=>['borg_charge','charge'].includes(k));
-  const timingWindow = shortTrial || shortRipper || commonTime != null || (showsCyclicRate ? cyclicTrial : shotsPerMagazine >= 4*rate);
+  // Single primary charge with omitted time. Only use the unit default for a cycle estimate.
+  const implicitPrimaryCharge = !showsCyclicRate && burstCount===1 && shotCost===1 && kinds.length===1 &&
+    kinds[0]==='charge' && !chargeOperand && modes.length===1 && chargeAspect.part===modes[0].part &&
+    !chargeAspect.value.behavior.maxchargestack && !byAttr('weapon_charge_time').length &&
+    !pointsFor('charge_time').length && inventory?.chain?.some(e=>/^bor_sr$/i.test(e.key));
+  const timingWindow = implicitPrimaryCharge || shortTrial || shortRipper || commonTime != null || (showsCyclicRate ? cyclicTrial : shotsPerMagazine >= 4*rate);
   // A long magazine bounds uncertainty from a competing initial charge.
   // Evaluate the uncharged Order shot through the installed expression.
   const projectedTap = displayTie && !showsCyclicRate && shotsPerMagazine>=100*rate &&
@@ -1031,7 +1036,7 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
     chargeAddress?.datatable?.toLowerCase()==="gbx_ue_data_table'weapon_orderfiring'" &&
     !chargeAspect.value.selectionpriority && !byAttr('weapon_charge_time').length &&
     !byAttr('weapon_max_charge_stack').length && !pointsFor('charge_time').length;
-  const seconds = compareCharge ?? commonTime ?? (projectedTap ? 0 : null) ?? (timingWindow && kinds.includes('borg_charge') &&
+  const seconds = compareCharge ?? (implicitPrimaryCharge ? applyPoints(1,"fire_rate","Charge_Time",-1) : null) ?? commonTime ?? (projectedTap ? 0 : null) ?? (timingWindow && kinds.includes('borg_charge') &&
     kinds.every(k=>['borg_charge','charge'].includes(k)) ? applyPoints(1,'fire_rate','Charge_Time',-1,mods,1,
       !inventory?.chain?.some(e=>/^bor_(sr|sm)$/i.test(e.key))) : null);
   let timingEstimate = behavior && timingWindow && rate>0 && shotsPerMagazine>=burstCount && burstCount>=1 &&
@@ -1111,7 +1116,8 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
     !fixedCharge?.attribute && (!fixedCharge?.datatablevalue || fixedCharge.datatablevalue.datatable?.toLowerCase()==="gbx_ue_data_table'none'") &&
     Number(fixedCharge?.constant)>0 && !srcCharge.behavior.maxchargestack &&
     !byAttr('weapon_charge_time').length && !byAttr('weapon_max_charge_stack').length && !pointsFor('charge_time').length ?
-    applyPoints(Number(fixedCharge.constant),'fire_rate','Charge_Time',-1,mods,1,true) : null;
+    applyPoints(Number(fixedCharge.constant),'fire_rate','Charge_Time',-1,mods,1,
+      !(fixedCharge.datatablevalue?.rowname?.toLowerCase()==='bor_sm' && inventory?.chain?.some(e=>/^bor_sm$/i.test(e.key)))) : null;
   const chargeOps=byAttr('weapon_charge_time');
   const implicitBase=fixedCharge==null && !chargeOps.length;
   const adjustment=chargeOps[0];

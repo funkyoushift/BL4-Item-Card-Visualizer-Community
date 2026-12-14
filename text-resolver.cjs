@@ -120,6 +120,11 @@ function makeTextResolver(tables, readAttribute) {
 
   function argument(arg, modifiers, level, readProperty, readAugment, readEffective, readStatDelta, unitText = '') {
     const missing = reason => ({ attribute: arg?.attributedef ?? null, reason });
+    // Some placeholders contain a localized literal rather than an attribute.
+    if(arg?.structtype?.endsWith(".StringDisplayValue'") && !arg.argsmap && typeof arg.formattext==='string'){
+      const literal=arg.formattext.match(/^[^,]+,\s*[a-f0-9]{32},\s*([+-]?\d+(?:\.\d+)?%)$/i);
+      if(literal)return {attribute:null,value:null,display:literal[1],source:'Localized literal percentage'};
+    }
     if (!arg?.structtype?.endsWith(".NumericDisplayValue'")) return missing('unsupported display argument');
     if (!arg.attributedef) return missing('no attribute reference');
     const mode = Number(arg.attributeindex ?? 0);
@@ -147,21 +152,45 @@ function makeTextResolver(tables, readAttribute) {
     const directTable = resolver?.structtype?.endsWith(".GbxDataTableValueResolver'") &&
       resolver.datatablevalue?.rowname && resolver.datatablevalue.columnname;
     if (mode === 1 && !directTable && !Number.isFinite(propertyValue)) return missing('Alternate use-mode attribute context is unresolved');
-    const contextualStat = mode === 0 && resolver?.structtype?.endsWith(".InventoryStatsContainerValueResolver'") ?
+    const contextualStat = mode===0 && arg.attributedef.toLowerCase()==="attribute'grenade_damage_amp_duration'" ?
+      (readEffective?.(arg.attributedef,'display-duration') ?? readEffective?.(arg.attributedef,'display-count')) : mode === 0 && resolver?.structtype?.endsWith(".InventoryStatsContainerValueResolver'") ?
       readEffective?.(arg.attributedef, 'display-count') : null;
-    const repkitValue = mode === 0 &&
+    // Hugger's extracted DPS divisor is recursive. Two independent native
+    // cards support one damage tick from the effective pool and installed scale.
+    let tick = null;
+    if(mode===0 && arg.attributedef.toLowerCase()==="attribute'att_uistat_repkit_bor_hugger_dps'" &&
+      resolver?.expression?.formula?.toLowerCase()==='attr(att_damage_repkit_bor_hugger)/attr(att_uistat_repkit_bor_hugger_dps)' &&
+      !['att_uistat_repkit_bor_hugger_dps','att_damage_repkit_bor_hugger','att_repkit_bor_hugger_damage_scale'].some(k=>modifiers.has("attribute'"+k+"'"))){
+      const pool=readEffective?.("attribute'repair_kit_health'");
+      const scale=readAttribute?.("attribute'att_repkit_bor_hugger_damage_scale'",level)?.candidate;
+      if(pool>0 && scale>0) tick=pool*scale;
+    }
+    const repkitValue = tick ?? (mode === 0 &&
       /^attribute'(?:repair_kit_(?:duration|cooldown|health|health_instant_value|health_over_time_value)|calc_ui_repair_kit_health_total)'$/i.test(arg.attributedef) ?
-      readEffective?.(arg.attributedef) : null;
+      readEffective?.(arg.attributedef) : null);
     if (!Number.isFinite(statDelta) && !Number.isFinite(propertyValue) && !Number.isFinite(augmentValue) && !Number.isFinite(contextualStat) &&
         !Number.isFinite(repkitValue) && modifiers.has(arg.attributedef.toLowerCase())) {
       return missing('selected part modifies the attribute');
     }
+    // Detached cards have no actor skill grade. Only project the matching
+    // base table when the optional actor bonus is the known Going Ghost term.
+    const timer="attribute'att_calc_ch_cm_l03_invisibilitytimer'";
+    const baseRef="attribute'calc_ch_cm_l03_montagemaker_stealthduration'";
+    const bonusRef="attribute'att_calc_corpohacker_psv_42_goingghost_stealthduration'";
+    const vars=Object.values(resolver?.expression?.variables?.variablevalues?.pairs || {});
+    const addr=vars.find(x=>x.key==='Base')?.value?.value?.value;
+    const expected=unique(baseRef)?.value?.datatablevalue;
+    const detached=mode===0 && arg.attributedef.toLowerCase()===timer && resolver?.expression?.formula==='Base + Bonus' &&
+      !modifiers.has(baseRef) && !modifiers.has(bonusRef) && expected && addr &&
+      ['datatable','rowname','columnname'].every(k=>addr[k]===expected[k]) &&
+      vars.find(x=>x.key==='Bonus')?.value?.value?.value?.toLowerCase?.()===bonusRef ?
+      readAttribute?.(baseRef,level)?.candidate:null;
     const contextualFormula = mode === 0 && /\.(?:BalanceFormulaValueResolver|GbxConditionalAttributeValueResolver)'$/
       .test(resolver?.structtype || '') ?
       readEffective?.(arg.attributedef) : null;
-    const resolved = Number.isFinite(statDelta) ?
+    const resolved = Number.isFinite(detached) ? {candidate:detached,source:'Detached base duration without actor skill bonus'} : Number.isFinite(statDelta) ?
       { candidate: statDelta, source: 'Selected grenade stat-point delta' } : Number.isFinite(repkitValue) ?
-      { candidate: repkitValue, source: 'Effective Repkit attribute' } : Number.isFinite(contextualStat) ?
+      { candidate: repkitValue, source: tick!=null?'Hugger damage per tick from effective healing and scale':'Effective Repkit attribute' } : Number.isFinite(contextualStat) ?
       { candidate: contextualStat, source: 'Effective inventory stat' } : Number.isFinite(contextualFormula) ?
       { candidate: contextualFormula, source: 'Effective balance formula' } : Number.isFinite(augmentValue) ?
       { candidate: augmentValue, source: 'Selected shield augment row' } : Number.isFinite(propertyValue) ?
@@ -222,6 +251,9 @@ function makeTextResolver(tables, readAttribute) {
       arg.attributedef.toLowerCase() === "attribute'weapon_tor_sticky_stacking_damage_scale'";
     const integerClassModPercent = percent && /^attribute'classmod_stat_/i.test(arg.attributedef);
     const integerEnhancementPercent = percent && /^attribute'enh_stat_/i.test(arg.attributedef);
+    // Half-even agrees with both negative half-step cooldown controls.
+    const roundCooldown=v=>v-Math.floor(v)===0.5 ? 2*Math.round(v/2) : Math.round(v);
+    const cooldownDelta=showDelta && percent && arg.attributedef.toLowerCase()==="attribute'gadget_cooldown'";
     const display = new Intl.NumberFormat('en', {
       style: percent ? 'percent' : 'decimal',
       signDisplay: plus ? 'exceptZero' : 'auto',
@@ -229,7 +261,7 @@ function makeTextResolver(tables, readAttribute) {
         (percent && Number.isFinite(augmentValue)) ||
         integerEnhancementPercent || reductionMath ||
         /health_(scale|regen)$/i.test(arg.attributedef.slice(0, -1)) || resolver?.augmenttag === 'unv_resistant' ? 0 : 3,
-    }).format(integerClassModPercent || (showDelta && percent && !/^attribute'grenade_gadget_(damage|radius)'$/i.test(arg.attributedef)) ?
+    }).format(cooldownDelta ? roundCooldown(Math.fround(displayValue * units))/units : integerClassModPercent || (showDelta && percent && !/^attribute'grenade_gadget_(damage|radius)'$/i.test(arg.attributedef)) ?
       Math.fround(displayValue * units) / units : (!percent && Number.isInteger(displayValue) && !Number.isSafeInteger(displayValue) ? BigInt(displayValue) : displayValue));
     // The two observed six-digit alternate damage readouts use whole
     // thousands. Keep the operand unrounded for downstream consumers.
@@ -382,7 +414,7 @@ function makeTextResolver(tables, readAttribute) {
         const leader = bonuses[firstLeader];
         const branchLeaders = complete && !onePoint.length && !cappedThree.length &&
           leader.node.startsWith('Trunk -') && leader.skillNode?.maxProgressPoints === 5 ?
-          candidates.filter(c => bonuses[c.index].node.startsWith('Branch -') &&
+          candidates.filter(c => (bonuses[c.index].node.startsWith('Branch -') || (maxPoints===2 && c.points===maxPoints && bonuses[c.index].graph.toLowerCase()===leader.graph.toLowerCase())) &&
             bonuses[c.index].skillNode?.maxProgressPoints === 3 &&
             c.points < 3 && c.points * 5 > leader.points * 3) : [];
         const branchWinner = branchLeaders.length === 1 ? branchLeaders[0] : null;

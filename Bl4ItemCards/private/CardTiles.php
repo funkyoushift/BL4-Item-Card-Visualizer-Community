@@ -344,6 +344,10 @@ final class CardTiles {
    }
   }elseif($has('repair_kit')){
    $kitPreview=$ui->kitPreview($r);
+   $timed=$kitPreview['timed']??null;$duration=$kitPreview['duration']??null;
+   $timedRows=array_filter($rows,fn($s)=>preg_match("/^ui_stat'uistat_repkit_heal_over_time(?:_zero)?'$/i",$s['ref']));
+   $timedPending=count($timedRows)===2&&!array_filter($timedRows,fn($s)=>$s['visibility']!=='unresolved')&&
+     $timed>=0.5&&$timed<1e9&&$duration>=0.5&&$duration<1e5;
    foreach($rows as $row){
     if(!in_array($row['group'],["ui_stat_group'Primary'","ui_stat_group'Headline'"],true)||$row['visibility']!=='visible')continue;
     $label=match($row['ref']){
@@ -352,6 +356,13 @@ final class CardTiles {
      "ui_stat'uistat_repkit_heal_over_time'","ui_stat'uistat_repkit_heal_over_time_zero'"=>'Healing over time',
      "ui_stat'uistat_repkit_cooldown'"=>'Cooldown',default=>'Additional stat'};
     $text=$row['visibility']==='visible'?($row['display']??$row['cookedText']):null;
+    if($label==='Cooldown'&&$timedPending){
+     $timedPending=false;
+     $suffix=' over '.round($duration).'s';$amount='≈'.number_format(round($timed));
+     $tiles[]=['label'=>'Healing over time','value'=>null,'text'=>null,'resolved'=>false,'estimate'=>$timed,
+      'preview'=>CardNumbers::compact($amount).$suffix,'kitFull'=>$amount.$suffix,
+      'assumption'=>'Uses the direct timed healing fraction and duration. Mixed composition inheritance is uncertain.'];
+    }
     $estimate=$kitPreview[$label]??null;
     if($text===null&&$estimate!==null&&is_finite($estimate)&&$estimate>=0.5){
      $full='≈'.number_format(floor($estimate+0.5)).($label==='Cooldown'?'s':'');
