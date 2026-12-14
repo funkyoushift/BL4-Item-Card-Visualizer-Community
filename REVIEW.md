@@ -40,3 +40,5 @@ Funk's viewer accepts review.json on its own. For paired viewing, followup.json 
 For older batches, first verify the original archive manifest, case associations and both file hashes. Only then add the verified digest to a separate working copy of the follow-up. Never bind arbitrary files just to suppress a mismatch.
 
 The reviewer accepts plain and typed exports. Missing heavy or Relay expressions return an unsupported reason instead of an estimate. Ordinary abstentions remain empty objects. Run node review-test.cjs for normalization, missing formula and digest checks.
+
+See [isolated preview review](ISOLATED_REVIEW.md) for the independent history check and tied primary damage experiment.
