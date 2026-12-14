@@ -11,3 +11,7 @@ The replacement was written for this candidate using the project grammar, expect
 ## Data lineage
 
 baseline.json inputs and art-index.json are local verification inventories. These contain identifiers and digests. The typed dumps, struct exports, PNGs, CSS, fonts, measured advance tables, generated maps, lookup dictionaries, SQLite snapshots and local serials remain with the operator. The qualification build used existing decoded local files, archived defaults and font measurements and PNGs recovered from a prior local art database. It did not reproduce an extraction from game archives. Identifiers, tree color selectors, UI text fragments and layout references are used for interoperability. No third-party rights are granted. See FMODEL.md for the separate archive search and its limits. Historical observations were used for validation only. No save, personal test input or native image is shipped.
+
+## Grammar research distribution
+
+The [research guide](research/grammar/README.md) summarizes MATTMAB’s offline observations and controlled comparisons. Its new harness uses invented names, synthetic headers and the previously distributed public codec and projection adapters. No historical decoder edits, extracted tables, native records, original fixtures or game executables are distributed with this research. Native results remain independently testable only with separately obtained data and observations. FunkYouSHiFT’s preview work motivates follow-up questions. See THIRD_PARTY_NOTICES.md for Nicnl’s wire-format research.

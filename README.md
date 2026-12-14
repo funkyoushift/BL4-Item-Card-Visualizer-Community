@@ -22,3 +22,7 @@ Open the printed loopback URL. For PHP start a separate terminal in the runtime 
 [Developer API](API.md) · [Architecture](ARCHITECTURE.md) · [Wire protocol](WIRE.md) · [Qualification and limitations](QUALIFICATION.md) · [Publication review](PUBLICATION_AUDIT.md) · [File hashes](MANIFEST.sha256)
 
 Credit to Nicnl for foundational [BL4 serialization research](https://github.com/Nicnl/borderlands4-serials) (AGPL-3.0). Original MATTMAB work only is offered under [MIT](LICENSE). See [notices](THIRD_PARTY_NOTICES.md) and [provenance](DATA_PROVENANCE.md) for exclusions and review limits. No rights to game assets, data or trademarks are granted. Unofficial project.
+
+## Research for contributors
+
+Start with the [grammar ingestion guide](research/grammar/README.md) or browse the [research index](research/README.md). Run `node research/grammar/check.cjs` with PHP CLI available. The checks use invented definitions and require no game files.
