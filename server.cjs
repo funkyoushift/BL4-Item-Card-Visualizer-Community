@@ -163,6 +163,15 @@ function formatLargeField(field,total,type) {
     field.nonFinite=String(raw);
     if (raw!==Infinity) { field.display='Unresolved'; return; }
   }
+  const heavyStatusEstimate = type === 'heavy_weapon_gadget' && estimated &&
+    /^(Fire|Shock|Corrosive|Radiation) damage$/.test(field.label);
+  if (heavyStatusEstimate && raw >= 1e5 && raw < 1e7) {
+    field.full ??= field.display;
+    const thousands = Math.floor(Math.fround(Math.fround(raw) / 1000));
+    field.display = '≈' + thousands.toLocaleString('en-US') + 'k DMG/s';
+    if (field.preview) field.preview = field.display;
+    return;
+  }
   if (field.label === 'Capacity' && raw >= 1e5 && raw < 1e7) {
     field.full ??= field.display;
     field.display = (estimated ? '≈' : '') + Math.round(raw / 1000).toLocaleString('en-US') + 'k';
@@ -175,7 +184,7 @@ function formatLargeField(field,total,type) {
   const cycle=field.label==='DPS' && total>0 && !Number.isFinite(Math.fround(total));
   const overflow=damage && millions>=2147483648;
   const suffix=field.display?.match(/( [×x] [\d,]+| DMG\/s|\/s)$/)?.[0] ?? '';
-  const truncate = damage || (field.label === 'DPS' && type === 'heavy_weapon_gadget');
+  const truncate = damage || (type === 'heavy_weapon_gadget' && (field.label === 'DPS' || heavyStatusEstimate));
   const n=overflow ? -2147483648 : truncate ? Math.floor(millions) : Math.round(millions);
   const text=cycle || !Number.isFinite(n) ? 'Inf' : BigInt(n).toLocaleString('en-US');
   if (overflow || text==='Inf') field.displayOverflow=overflow?'int32':cycle?'cycle-float32':'float32';
@@ -526,7 +535,8 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false } = 
       calculatedAttributes.set("attribute'grenade_mirv_count'", additions.reduce((sum,e)=>sum+e.cookedValue,mirvCount));
     }
   }
-  const weaponContext = { ...model, rarity, manufacturer: manufacturer?.match(/^manufacturer'([^']+)'$/i)?.[1] };
+  const weaponContext = { ...model, rarity, manufacturer: manufacturer?.match(/^manufacturer'([^']+)'$/i)?.[1],
+    inventoryStats: inventory.chain.at(-1)?.definition.stats };
   // Only weapon calculations consume the scoped operands. Keep all inspector sources.
   if (compositionChoices.length === 1 && (selected[0]?.foregrip || selected[0]?.barrel)) weaponContext.statScale = 1;
   const borg = new Map();

@@ -32,7 +32,7 @@ final class StatPoints {
   $this->apply(1,$r,$mods,'reload_speed','Reload_Time',-1,1,$scoped,$parts);
   return $parts;
  }
- function apply(?float $base,array $r,array $mods,string $tag,string $row,int $direction=1,float $factor=1,float $scoped=0,?array &$parts=null,bool $defaultStepOnly=false,bool $aiRatePreview=false,?float &$pointTotal=null):?float{
+ function apply(?float $base,array $r,array $mods,string $tag,string $row,int $direction=1,float $factor=1,float $scoped=0,?array &$parts=null,bool $defaultStepOnly=false,bool $aiRatePreview=false,?float &$pointTotal=null,?string $heavyAccuracyColumn=null):?float{
   if($base===null)return null;
   $f=$r['formula'];$sum=0.0;$has=false;
   foreach($mods as $mod){
@@ -55,7 +55,7 @@ final class StatPoints {
    in_array('Weapon_AI_CustomBase',array_column($r['model']['inventory']['chain'],'key'),true);
   $aiRate=$aiRatePreview&&$manufacturer===null&&$tag==="fire_rate"&&in_array("Weapon_AI_CustomBase",array_column($r["model"]["inventory"]["chain"],"key"),true);
   if(!$aiRate&&!$noBrandCrit&&!preg_match("/^manufacturer'([^']+)'$/i",$manufacturer??'',$match))return null;
-  $manu=$match[1]??null;$selected=array_values(array_filter($r['parts'],fn($p)=>isset($p->inv_comp)));
+  $manu=$heavyAccuracyColumn??($match[1]??null);$selected=array_values(array_filter($r['parts'],fn($p)=>isset($p->inv_comp)));
   foreach([count($selected)===1?$selected[0]:null,...$r['parents']] as $d)
    if(preg_match('/^(?:base_)?comp_\d+_(common|uncommon|rare|epic|legendary|pearlescent)$/i',$d->inv_comp??'',$m)){$rarity=strtolower($m[1]);break;}
   if(!$rarity&&$aiRate&&($r['model']['composition']['unresolved']??'')==='No encoded composition'){
@@ -70,7 +70,7 @@ final class StatPoints {
   $scale=self::number($lookup('Rarity_Balance',$rarity==='pearlescent'?'Pearl':$rarity,'stat_scale')->value??null)??($rarity==='common'?1:null);
   // Leading attachments precede the composition that would supply rarity scaling.
   if(count($selected)===1&&(isset($r['parts'][0]->foregrip)||isset($r['parts'][0]->barrel)))$scale=1;
-  $heavy=$heavy&&in_array($row,['Damage','Damage_Radius','Fire_Rate','Max_Loaded_Ammo','Cooldown_Reduction','Critical_Damage'],true);
+  $heavy=$heavy&&($heavyAccuracyColumn!==null||in_array($row,['Damage','Damage_Radius','Fire_Rate','Max_Loaded_Ammo','Cooldown_Reduction','Critical_Damage'],true));
   $table=$heavy?'Heavy_Weapon_Stats':'Weapon_Stats';
   $step=self::number($lookup($table,$row,'default')->value??null);
   // Manufacturerless AI inventory uses only the default critical point step.
@@ -91,6 +91,11 @@ final class StatPoints {
   }
   if($defaultStepOnly||($row==='Damage_Radius'&&strtolower($manu)==='maliwan'&&
      in_array('weapon_sr',array_map('strtolower',array_column($r['model']['inventory']['chain'],'key')),true)))$mult=1.0;
+  if($heavyAccuracyColumn!==null){
+   if(!$heavy||$step===null||$mult===null||$scale===null)return null;
+   $reduction=f32(f32(f32(f32($mult)*f32($scale))*f32($step))*f32($sum));
+   return f32(f32($base)*f32(1+max(-1,-$reduction)));
+  }
   if($tag==='reload_speed'&&$step!==null&&$mult!==null&&$scale!==null){
    $point=$step*$mult*$scale;
    $parts=[1-($sum-$scoped)*$point,1-$scoped*$point];

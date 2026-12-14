@@ -11,6 +11,13 @@ final class CardNumbers {
    $f['nonFinite']=is_nan($raw)?'NaN':($raw>0?'Infinity':'-Infinity');
    if($raw!==INF){$f['display']='Unresolved';return;}
   }
+  $heavyStatusEstimate=$type==='heavy_weapon_gadget'&&($f['resolution']??'')==='estimated'&&
+    preg_match('/^(Fire|Shock|Corrosive|Radiation) damage$/D',$f['label']);
+  if($heavyStatusEstimate&&$raw>=1e5&&$raw<1e7){
+   $f['full']??=$f['display'];
+   $f['display']='≈'.number_format(floor(self::single(self::single($raw)/1000))).'k DMG/s';
+   return;
+  }
   if($f['label']==='Capacity' && $raw>=1e5 && $raw<1e7){
    $f['full']??=$f['display'];
    $f['display']=(($f['resolution']??'')==='estimated'?'≈':'').number_format(floor($raw/1000+0.5)).'k';
@@ -21,7 +28,7 @@ final class CardNumbers {
   $damage=$f['label']==='Damage';
   $cycle=$f['label']==='DPS'&&$total>0&&!is_finite(self::single($total));
   $overflow=$damage&&$m>=2147483648;
-  $truncate=$damage||($f['label']==='DPS'&&$type==='heavy_weapon_gadget');
+  $truncate=$damage||($type==='heavy_weapon_gadget'&&($f['label']==='DPS'||$heavyStatusEstimate));
   $n=$overflow?-2147483648:($truncate?floor($m):floor($m+0.5));
   $text=$cycle||!is_finite($n)?'Inf':number_format($n);
   if($overflow||$text==='Inf')$f['displayOverflow']=$overflow?'int32':($cycle?'cycle-float32':'float32');

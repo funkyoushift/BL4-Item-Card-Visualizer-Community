@@ -1,5 +1,40 @@
 const { effectValue, evaluateScaleProduct, damageReductionFraction } = require('./modifier-evaluator.cjs');
 
+// Project capacity using the builder's part-before-composition visitation.
+// Keep the input order within each group and the original evidence indices.
+function projectedCapacity(model, base, initializer, scales, bonuses) {
+  const f = Math.fround;
+  const formula = initializer?.baseFormula;
+  if (initializer?.cookedValue == null &&
+      formula?.source?.toLowerCase() === "attribute'player_shield_capacity_formula'") {
+    const { multiplier, level, power, offset, scalar } = formula.inputs || {};
+    if ([multiplier, level, power, offset, scalar].every(Number.isFinite)) {
+      const raised = f(f(level) ** f(power));
+      base = f(f(scalar) * f(f(multiplier) * f(f(offset) + raised)));
+    }
+  }
+  const inherited = new Set(model.composition.parents.map(p => p.key.toLowerCase()));
+  const first = model.parts[0];
+  const hasComposition = model.composition.candidates.some(c =>
+    c.scope === first?.scope && c.key.toLowerCase() === first.candidates[0]?.key.toLowerCase());
+  const ordered = rows => {
+    const parts = [], parents = [];
+    for (const row of rows) {
+      if (!inherited.has(row.part.toLowerCase())) parts.push(row);
+      else if (hasComposition) parents.push(row);
+    }
+    return parts.concat(parents);
+  };
+  const product = evaluateScaleProduct(1, ordered(scales), { absentScale: 1, float32: true });
+  if (product === null) return null;
+  let up = 0, down = 0;
+  for (const { delta } of ordered(bonuses)) {
+    if (delta < 0) down = f(down - f(delta));
+    else up = f(up + f(delta));
+  }
+  return f(f(f(f(1 + up) / f(1 + down)) * product) * f(base));
+}
+
 function checkScaling(item, bases) {
   return Object.entries(bases).map(([attribute, base]) => {
     const inputs = item.modifierInputs.filter(input => input.attribute === `attribute'${attribute}'`);
@@ -80,15 +115,8 @@ function shieldProperties(model, tableValue, readEffective, operationEvidence = 
         candidate = scaled * (1 + increase) / (1 - reduction);
         // Projected armor and energy capacity. Accumulate scale and signed bonuses separately, then apply base last.
         if (project && (armorShield || energyShield) && attribute === 'shield_capacity' && Number.isFinite(candidate)) {
-          const f = Math.fround;
-          const product = evaluateScaleProduct(1, contextualScales, { absentScale: 1, float32: true });
-          let up = 0, down = 0;
-          for (const delta of deltas) {
-            if (delta < 0) down = f(down - f(delta));
-            else up = f(up + f(delta));
-          }
-          const ratio = f(f(1 + up) / f(1 + down));
-          const projected = product === null ? NaN : f(f(ratio * product) * base);
+          const bonuses = implicit.map(({ part }, i) => ({ part, delta: deltas[i] }));
+          const projected = projectedCapacity(model, base, initializer, contextualScales, bonuses);
           if (Number.isFinite(projected) && projected > 0) candidate = projected;
         }
         if (attribute === 'shield_armor_damage_reduction') {

@@ -31,7 +31,7 @@ final class Shield {
     if($op!==null&&$op!=='ScaleMultiply')continue 2;
     if($op===null)$used[$index]=['operation'=>'Shield fractional modifier','value'=>$value,
      'detail'=>$key==='shield_armor_damage_reduction'?'Applied before conversion to damage reduction.':'Applied by the shield stacking calculation.'];
-    $ops[]=[$op,$value];
+    $ops[]=[$op,$value,$row['part']];
    }
    if(count($initial)!==1)continue;
    $i=$initial[0];$base=$i['cookedValue']??$i['baseCandidate'];
@@ -42,14 +42,33 @@ final class Shield {
    $v=stack($base,$ops,false);if($v===null)continue;
    // Match the separate Float32 accumulators used for projected armor and energy capacity.
    if($project&&$key==='shield_capacity'&&is_finite($v)){
+    // Only the capacity projection changes order. Keep repeated operands
+    // and their trace indices intact, and apply inherited bonuses last.
+    $parents=array_map('strtolower',array_column($m['composition']['parents'],'key'));
+    $first=$m['parts'][0]??null;
+    $hasComposition=false;
+    foreach($m['composition']['candidates'] as $c){
+     if($c['scope']===($first['scope']??null)&&!strcasecmp($c['key'],$first['candidates'][0]['key']??''))$hasComposition=true;
+    }
+    $ordinary=$inherited=[];
+    foreach($ops as $entry){
+     if(!in_array(strtolower($entry[2]),$parents,true))$ordinary[]=$entry;
+     elseif($hasComposition)$inherited[]=$entry;
+    }
+    if($i['cookedValue']===null&&strtolower($i['sourceAttribute']??'')==="attribute'player_shield_capacity_formula'"&&
+       isset($i['operands']['multiplier'],$i['operands']['level'],$i['operands']['power'],$i['operands']['offset'],$i['operands']['scalar'])){
+     $b=$i['operands'];
+     $raised=f32(f32($b['level'])**f32($b['power']));
+     $base=f32(f32($b['scalar'])*f32(f32($b['multiplier'])*f32(f32($b['offset'])+$raised)));
+    }
     $product=1.0;$up=$down=0.0;
-    foreach($ops as [$op,$amount]){
+    foreach([...$ordinary,...$inherited] as [$op,$amount]){
      if($op==='ScaleMultiply')$product=f32($product*f32($amount));
      elseif($amount<0)$down=f32($down-f32($amount));
      else $up=f32($up+f32($amount));
     }
     $ratio=f32(f32(1+$up)/f32(1+$down));
-    $projected=f32(f32($ratio*$product)*$base);
+    $projected=f32(f32($ratio*$product)*f32($base));
     if(is_finite($projected)&&$projected>0)$v=$projected;
    }
    if($key==='shield_armor_damage_reduction')$v=$v<=0?100*(-$v/(1-$v)):null;

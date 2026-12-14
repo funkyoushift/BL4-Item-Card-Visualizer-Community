@@ -16,7 +16,7 @@ const manufacturerDefaults = new Map(weaponStatsSchema?.fields.map(field => [
 ]));
 
 // Omitted weapon scale cells are treated as identity only on the validated paths.
-function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale, rarity, manufacturer, level, parts, identity },
+function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale, rarity, manufacturer, level, parts, identity, inventoryStats },
   readFormula, { traceDamageVariants = false, selectedMode = null, displayTie = false } = {}) {
   const { tableValue } = readFormula;
   const primary = mask => mask === undefined || (Number(mask) & 1) !== 0;
@@ -271,9 +271,9 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
   const damagePoints = pointsFor('damage');
   const elementalPoints = pointsFor('elemental_power');
   const statStepDefaults = [];
-  const readStep = (rowname, columnname, allowManufacturerDefault = false) => {
-    const heavyStat = identity?.type === 'heavy_weapon_gadget' &&
-      ['Damage', 'Damage_Radius', 'Fire_Rate', 'Max_Loaded_Ammo', 'Cooldown_Reduction', 'Critical_Damage'].includes(rowname);
+  const readStep = (rowname, columnname, allowManufacturerDefault = false, heavyStat =
+    identity?.type === 'heavy_weapon_gadget' &&
+    ['Damage', 'Damage_Radius', 'Fire_Rate', 'Max_Loaded_Ammo', 'Cooldown_Reduction', 'Critical_Damage'].includes(rowname)) => {
     const datatable = heavyStat ? "gbx_ue_data_table'Heavy_Weapon_Stats'" : "gbx_ue_data_table'Weapon_Stats'";
     const address = { datatable, rowname, columnname };
     const result = readFormula.lookupTable(address);
@@ -498,12 +498,13 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
   const accuracyFamily = cadenceSource?.value.behavior.damage?.attribute?.match(/^attribute'[a-z0-9]+_(ar|ps|sg|sm|sr)_/i)?.[1]?.toLowerCase();
   const accuracyBehavior = behavior ?? (accuracyFamily && identity?.type === 'weapon_' + accuracyFamily
     ? cadenceSource.value.behavior : null);
+  const sourceForAccuracy = accuracyBehavior ?? cadenceSource?.value.behavior ?? spreadSource?.value.behavior;
   const accuracyInputs = {};
   for (const [key, attribute, behaviorKey] of [
     ['spread', 'weapon_spread', 'spread'],
     ['impulse', 'weapon_accuracy_impulse', 'accuracyimpulse'],
   ]) {
-    const operand = (accuracyBehavior ?? cadenceSource?.value.behavior ?? spreadSource?.value.behavior)?.[behaviorKey];
+    const operand = sourceForAccuracy?.[behaviorKey];
     const lookup = operand?.datatablevalue;
     const cookedBase = operand ? readBehaviorScalar(operand) : null;
     const cell = key === 'impulse' && lookup && !operand.attribute ? readFormula.lookupTable(lookup) : null;
@@ -583,14 +584,38 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
     weapon_accuracy_impulse_abs: adjustedImpulse,
     weapon_accuracy_impulse_normalized: normalize(adjustedImpulse, impulse.maxToNormalize),
   };
-  const accuracyWithPoints = (includeSway, attributes=adjustedAccuracyAttributes) => evaluateExpression(accuracyExpression, reference => {
+  const accuracyWithPoints = (includeSway, attributes=adjustedAccuracyAttributes, single = false) => evaluateExpression(accuracyExpression, reference => {
     const key = reference.toLowerCase().match(/^attribute'(\w+)'$/)?.[1];
     if (!includeSway && key === 'weapon_sway_ui_value') return 0;
     return attributes[key];
-  }, tableValue);
+  }, tableValue, single);
   const accuracyRatio = accuracyWithPoints(false);
-  let heavyAccuracy=null;
-  if(identity?.type==='heavy_weapon_gadget' && pointsFor('accuracy').reduce((a,b)=>a+b,0)!==0) {
+  let heavyAccuracy = null;
+  // The heavy inventory stat definitions select these manufacturer columns for both accuracy terms.
+  const heavyAccuracyColumn = /^inv_stat'(borg|maliwan|torgue|vladof)_heavy_weapon'$/i.exec(inventoryStats)?.[1];
+  if (identity?.type === 'heavy_weapon_gadget' && heavyAccuracyColumn &&
+      sourceForAccuracy?.structtype?.endsWith(".WeaponBehaviorDef_FireProjectile'")) {
+    const points = pointsFor('accuracy').reduce((sum, point) => sum + point, 0);
+    const omittedImpulse = impulse.operand == null && impulse.effects.length === 0;
+    if ((points !== 0 || omittedImpulse) && Number.isFinite(points) && Number.isFinite(rarityScale)) {
+      const f = Math.fround;
+      const adjust = (term, base, row) => {
+        const step = readStep(row, 'default', false, true);
+        const column = readStep(row, heavyAccuracyColumn, true, true);
+        const product = evaluateScaleProduct(1, term.effects, { absentScale: 1, float32: true });
+        if (![base, step, column, product].every(Number.isFinite)) return null;
+        const reduction = f(f(f(f(column) * f(rarityScale)) * f(step)) * f(points));
+        return Math.abs(f(f(product * f(1 + Math.max(-1, -reduction))) * f(base)));
+      };
+      const s = adjust(spread, spread.base, 'Spread');
+      const i = adjust(impulse, omittedImpulse ? 0 : impulse.base, 'Accuracy_Impulse');
+      const ratio = Number.isFinite(s) && Number.isFinite(i) && accuracyWithPoints(false, { ...adjustedAccuracyAttributes,
+        weapon_spread: s, weapon_spread_normalized: normalize(s, spread.maxToNormalize),
+        weapon_accuracy_impulse_abs: i, weapon_accuracy_impulse_normalized: normalize(i, impulse.maxToNormalize),
+      }, true);
+      if (Number.isFinite(ratio) && ratio >= 0 && ratio <= 1) heavyAccuracy = ratio * 100;
+    }
+  } else if(identity?.type==='heavy_weapon_gadget' && pointsFor('accuracy').reduce((a,b)=>a+b,0)!==0) {
     const s=applyPoints(spread.value,'accuracy','Spread',-1,mods,2.6);
     const i=applyPoints(absoluteImpulse,'accuracy','Accuracy_Impulse',-1,mods,2.6);
     const ratio=accuracyWithPoints(false,{...adjustedAccuracyAttributes,weapon_spread:s,weapon_spread_normalized:normalize(s,spread.maxToNormalize),weapon_accuracy_impulse_abs:i,weapon_accuracy_impulse_normalized:normalize(i,impulse.maxToNormalize)});
@@ -604,7 +629,6 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
     : null;
   // Preserve proven selections. Mixed cross-family and numbered sniper contexts disagree.
   const ambiguousSpread = !accuracyBehavior && cadenceSource && tied.some(m => numberedSniper(m.value));
-  const sourceForAccuracy=accuracyBehavior ?? cadenceSource?.value.behavior ?? spreadSource?.value.behavior;
   const mixedBeam=sourceForAccuracy?.structtype?.endsWith(".WeaponBehaviorDef_FireBeam'") && sourceForAccuracy.lightbeam &&
     [spread,impulse].every(({operand:o,base,effects})=>base==null && o?.datatablevalue?.datatable &&
       o.datatablevalue.datatable===spread.operand?.datatablevalue?.datatable && o.datatablevalue.columnname &&
@@ -1499,6 +1523,21 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
   const orderedRate = rateSource ? damageVariants[0]?.fireRate : null;
   if(rate==null && orderedRate!=null && orderedRate*10%1===0.5)
     displayBaseRate=orderedDisplayRate;
+  const heavyLeader = !selectedMode && !behavior && identity?.type === 'heavy_weapon_gadget' &&
+    tied.length > 1 ? tied[0] : null;
+  const heavyBehavior = heavyLeader?.value.behavior;
+  const heavyOrder = heavyBehavior?.structtype?.endsWith(".WeaponBehaviorDef_OrderFireProjectile'");
+  const projectHeavy = () => resolvePrimaryCandidate(
+    {inventory,aspects,modifierInputs,statScale,rarity,manufacturer,level,parts,identity,inventoryStats},
+    readFormula, {selectedMode:heavyLeader,displayTie:true});
+  const heavyPreview = heavyBehavior?.structtype?.endsWith(".WeaponBehaviorDef_FireProjectile'") ||
+    (heavyOrder && /^light_projectile'weapon_/i.test(heavyBehavior.lightprojectile) &&
+     Number(heavyBehavior.automaticburstcount) === 1 &&
+     !heavyBehavior.loadedshotsadditionalprojectiles) ? projectHeavy() : null;
+  // Elemental DPS only needs the selected hit and its status modifiers.
+  const heavyElemental = !heavyPreview && heavyOrder && heavyLeader.value.usemodetag === 'barrel' &&
+    heavyBehavior.damage?.attribute && elemental && elemental.damagePerSecond === null ?
+    projectHeavy().elemental : null;
   return { neutralReload, neutralCycle, loopDps, loopPreview, armyCycle, heavyCapacity, magazineSeconds, heavyAccuracy, sharedCapacity, defaultPellet, defaultCycle, zeroRate, floorCycle, floorHeavy, projectedSingleCycle, turretBeam, independentRate, thrownPreview, splitPreview, fireRatePerSecond: rate ?? orderedRate, reloadSeconds: reload, displayReloadSeconds, damage, magazine, projectiles, dps, heavyDps, damageRadius, radiusPreview, resetRadius, cooldown,
     primaryCryo, cryoEfficiency, cryoPercent, secondaryCryo, secondaryCryoEfficiency, secondaryCryoTrial, statusDamageScale, zoomRatio,
     primaryDamageType: primaryDamageTypes.size === 1 ? primaryDamageTypes.values().next().value : null,
@@ -1519,13 +1558,7 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
       competingPrimaryBehaviors: modes.length,
     } : null,
     heavySpread: selectedMode?.value.usemodetag==='barrel_02' || /^part_body/i.test(selectedMode?.part || ''),
-    heavyPreview: !selectedMode && !behavior && identity?.type === 'heavy_weapon_gadget' && tied.length>1 &&
-      (tied[0].value.behavior.structtype?.endsWith(".WeaponBehaviorDef_FireProjectile'") ||
-        (tied[0].value.behavior.structtype?.endsWith(".WeaponBehaviorDef_OrderFireProjectile'") &&
-         /^light_projectile'weapon_/i.test(tied[0].value.behavior.lightprojectile) &&
-         Number(tied[0].value.behavior.automaticburstcount)===1 && !tied[0].value.behavior.loadedshotsadditionalprojectiles)) ?
-      resolvePrimaryCandidate({inventory,aspects,modifierInputs,statScale,rarity,manufacturer,level,parts,identity},
-        readFormula,{selectedMode:tied[0],displayTie:true}) : null,
+    heavyPreview, ...(heavyElemental ? {heavyElemental} : {}),
     heatBeam, rocketCycle, droneCycle, inferredCycle, beamEstimate, beamCycle, heatCycle, explicitCycle, negligibleReload, clampedTiming, longCycle, displayTail:finalRipper && longReload==null && !sharedRipper && !(/^attribute'vla_hw_barrel_\d+_/i.test(damageAttribute || '') && scopedPoints>0 && sumPoints(damagePoints)>scopedPoints && shotsPerMagazine>=40*rate), finalRipper, estimatedOrderTap, projectedTap, commonTime, orderedTiming, splitTiming, timingEstimate, trialDps: behavior && !showsCyclicRate && (shotsPerMagazine >= burstCount || (shotsPerMagazine === 1 && burstCount === 2 && shotCost === 2 && compareCharge === 0 && (magazine === 2 || pairedIndex(magazineBases) !== undefined))) && burstCount >= 1 && dps > 0 ? dps : trialCycle,
     trialMode: !behavior && (scopedLead || orderLead || trialLeader || mixedLead || (numberedLeader && singleLeader)) && identity?.type !== 'heavy_weapon_gadget' ?
       resolvePrimaryCandidate({inventory, aspects, modifierInputs, statScale, rarity, manufacturer, level, parts, identity},
@@ -1550,7 +1583,12 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
         readFormula, {selectedMode: cadenceSource, displayTie: true}) : null,
     accuracyPercentCandidate, accuracy, accuracyGap, projectedRatio, elemental, criticalDamage, shotCost, heatPreview, shotsToOverheat, heatTile, heatMagRatio,
     usesHeatMagazine: magazine === null && usesHeatMagazine,
-    explicitShotCost: shotOverrides.length === 1 || behaviorCosts.size === 1,
+    // A lone firing behavior inherits a cost of one. An authored scale can
+    // make that cost visible without a literal cost or a base override.
+    explicitShotCost: shotOverrides.length === 1 || behaviorCosts.size === 1 ||
+      (tied.length === 1 && modes.length === 1 && modes[0] === tied[0] &&
+       behaviorCosts.size === 0 && Number.isInteger(shotCost) && shotCost > 1 && shotCost <= 2147483647 &&
+       shotEffects.length > 0 && shotEffects.every(e => e.operation === 'ScaleMultiply' && Number.isFinite(e.cookedValue))),
     supportedDpsCycle: !(magazineBase?.excludeFromNaming && (projectileEffects.some(e => /^part_secondary_/i.test(e.part || '')) || (dps >= 100000 && dps < 1000000 && dps % 1000 >= 500) ||
       byAttr('weapon_reload_time').some(e => /^part_mag_ted_thrown_/i.test(e.part || '')))) && (orderTap || (missingChargeTable && Number.isFinite(compareCharge) && shotCost === 1) || (ripperDpsCharge > 0 && supportedDamageMode) ||
       (beam && supportedDamageMode && burstCount === 1 && projectiles === 1 &&
@@ -1705,7 +1743,7 @@ function weaponProperties(candidate, model) {
   const projectedAccuracy=(candidate.orderedDisplay?.projectedRatio ?? candidate.trialMode?.projectedRatio ?? candidate.projectedRatio);
   if(complete && !lateComposition && !heavyOrdnance && candidate.accuracy==null && !preview.Accuracy && Number.isFinite(projectedAccuracy) && projectedAccuracy>=0 && projectedAccuracy<=1)
     preview.Accuracy={estimate:projectedAccuracy*100,preview:'≈'+integer(projectedAccuracy*100)+'%',assumption:'Uses the selected mixed mode with paired beam defaults or clamped spread. Competing modes may differ.'};
-  if(Number.isFinite(heavyEstimate))preview.Accuracy={estimate:heavyEstimate,preview:'≈'+integer(heavyEstimate)+'%',assumption:'Uses an empirical 2.6× heavy accuracy point scale. Tied modes use the first eligible source. Extreme stacks can differ.'};
+  if(Number.isFinite(heavyEstimate))preview.Accuracy={estimate:heavyEstimate,preview:'≈'+integer(heavyEstimate)+'%',assumption:'Uses the heavy ordnance spread and impulse stat bindings. Mode selection and omitted impulse behavior remain estimated.'};
   const fields = [
     ['DPS', heavyOrdnance ? candidate.heavyDps : cycleDps, integer,
       candidate.inputs.chargeTrace?.chargeScaleUnverified ? 'Charge scaling with stock reload is unverified' :
@@ -1763,6 +1801,13 @@ function weaponProperties(candidate, model) {
   } else if (candidate.elemental) {
     const { element, damagePerSecond, chancePercent } = candidate.elemental;
     const name = element[0].toUpperCase() + element.slice(1).toLowerCase();
+    const heavyElemental = candidate.heavyPreview?.elemental ?? candidate.heavyElemental;
+    const heavyEstimate = heavyElemental?.element === element ? heavyElemental.damagePerSecond : null;
+    if (damagePerSecond == null && complete && !lateComposition && heavyOrdnance &&
+        Number.isFinite(heavyEstimate) && heavyEstimate > 0) {
+      preview[name+' damage'] = {estimate:heavyEstimate, preview:'≈'+integer(heavyEstimate)+' DMG/s',
+        assumption:'Uses the leading tied heavy projectile and its status modifiers. Competing firing modes may change the hit.'};
+    }
     if (damagePerSecond==null && complete && !lateComposition && !heavyOrdnance && (candidate.orderedDisplay || candidate.trialMode)) {
       const {damageScale, scalar, interval, damageFactor}=candidate.elemental.inputs;
       const hit=(candidate.orderedDisplay ?? candidate.trialMode).damage;

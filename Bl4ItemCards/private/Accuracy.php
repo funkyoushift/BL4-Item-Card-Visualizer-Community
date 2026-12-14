@@ -33,6 +33,15 @@ final class Accuracy {
  function value(array $r,array $effects,?object $mode,int $count,?bool &$unchanged=null,bool $trial=false,bool $project=false):?float{
   if(!$mode)return null;
   $b=$mode->behavior;$f=$r['formula'];$mods=$sways=[];$default=null;
+  $heavyColumn=null;$omittedImpulse=false;
+  if($trial){
+   $leaf=$r['roots'][array_key_last($r['roots'])]??null;
+   if(str_ends_with($b->structtype??'',".WeaponBehaviorDef_FireProjectile'")&&
+      preg_match("/^inv_stat'(borg|maliwan|torgue|vladof)_heavy_weapon'$/i",$leaf->stats??'',$profile)){
+    $heavyColumn=$profile[1];
+    $omittedImpulse=!isset($b->accuracyimpulse)&&empty($effects["attribute'weapon_accuracy_impulse'"]);
+   }
+  }
   $beam=($project||$count===1)&&str_ends_with($b->structtype??'',".WeaponBehaviorDef_FireBeam'")&&!empty($b->lightbeam);
   foreach(['spread','accuracyimpulse'] as $k){
    $op=$b->$k??null;$a=$op->datatablevalue??null;
@@ -45,8 +54,7 @@ final class Accuracy {
    foreach($v->statmodifiers??[] as $mod)$mods[]=$mod;
   }
   $table=fn($a)=>StatPoints::number($f->lookup($a)->value??null);
-  $attrs=[];$factor=StatPoints::sniperFactor($r,$mode);
-  if($trial)$factor=2.6;
+  $attrs=[];$factor=$trial&&$heavyColumn===null?2.6:StatPoints::sniperFactor($r,$mode);
   foreach(['spread'=>'weapon_spread','accuracyimpulse'=>'weapon_accuracy_impulse','sway'=>'weapon_sway'] as $k=>$attr){
    $weight=self::single($effects,$attr.'_ui_weight')['cookedValue']??null;
    $limit=self::single($effects,$attr.'_max_to_normalize');$max=$limit['cookedValue']??null;
@@ -67,14 +75,24 @@ final class Accuracy {
     $value=!empty($a->datatable)&&strtolower($a->datatable)!=="gbx_ue_data_table'none'"&&!empty($a->rowname)?$table($a):StatPoints::number($op->constant??null);
     if($value===null&&$a&&$k==='accuracyimpulse'&&empty($op->attribute))$value=$this->impulseDefault($f->lookup($a),strtolower($a->columnname??''),$default);
     if($value===null&&$beam)$value=0.0;
+    if($value===null&&$k==='accuracyimpulse'&&$omittedImpulse)$value=0.0;
     if($value===null)return null;
+    $base=$value;$product=1.0;
     foreach($effects["attribute'".$attr."'"]??[] as $e){
      $n=PrimaryMode::operand($e,1);
      if($e['operation']!=='ScaleMultiply'||$n===null)return null;
-     $value*=$n;
+     if($heavyColumn!==null)$product=f32($product*f32($n));else $value*=$n;
     }
     if($k==='spread')$spread=$value;else $impulseBefore=abs($value);
-    $value=$this->points->apply($k==='spread'?$value:abs($value),$r,$mods,'accuracy',$k==='spread'?'Spread':'Accuracy_Impulse',-1,$factor,pointTotal:$total);if($trial&&!$total)return null;
+    $row=$k==='spread'?'Spread':'Accuracy_Impulse';
+    if($heavyColumn!==null){
+     $pointMultiplier=$this->points->apply(1.0,$r,$mods,'accuracy',$row,-1,pointTotal:$total,heavyAccuracyColumn:$heavyColumn);
+     if($pointMultiplier===null||(!$total&&!$omittedImpulse))return null;
+     $value=abs(f32(f32($product*$pointMultiplier)*f32($base)));
+    }else{
+     $value=$this->points->apply($k==='spread'?$value:abs($value),$r,$mods,'accuracy',$row,-1,$factor,pointTotal:$total);
+     if($trial&&!$total)return null;
+    }
     if($k==='spread')$adjusted=$value;else $unchanged=$adjusted==$spread&&$value==$impulseBefore;
     $attrs[$attr.($k==='spread'?'':'_abs')]=$value;
    }
@@ -84,7 +102,7 @@ final class Accuracy {
   if($project&&!$beam&&!($default==='Struct_Gadget_HW_Barrel_Init'&&$spread>0&&$adjusted==0))return null;
   if(!$project&&!$trial&&$default==='Struct_Gadget_HW_Barrel_Init'&&$spread>0&&$adjusted==0)return null;
   $ratio=Expression::run($f->resolver("attribute'weapon_accuracy_ui_compare'")->expression??null,
-    fn($ref)=>$attrs[substr(strtolower($ref),10,-1)]??null,$table);
+    fn($ref)=>$attrs[substr(strtolower($ref),10,-1)]??null,$table,$heavyColumn!==null);
   return $ratio===null?null:$ratio*100;
  }
 }
