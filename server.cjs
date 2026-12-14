@@ -485,6 +485,18 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false, tra
         !y.value.structtype?.includes('GrenadeBehaviorAspect')))) {
       const estimate=branches[0].grenadeStats.find(x=>x.field==='damage')?.candidate;
       if (estimate>0 && estimate<100000) Object.assign(pendingDamage,{estimate,estimateReason:'Assumes the first composition supplies inherited grenade damage. All explicit parts are retained.'});
+      // Display-only. Require a positive explicit base and a complete first branch.
+      const cd = grenadeStats.find(x => x.field === 'cooldownSeconds' && x.displayed == null && x.estimate == null);
+      const first = branches[0];
+      const duration = first.grenadeStats.find(x => x.field === 'cooldownSeconds')?.candidate;
+      const sources = first.modifierInputs.filter(x => x.attribute?.toLowerCase() === "attribute'gadget_cooldown'");
+      const bases = sources.filter(x => x.operation === 'OverrideBaseValue');
+      if (cd && Number.isFinite(duration) && duration > 0 && bases.length &&
+          bases.every(x => x.cookedValue === bases[0].cookedValue) &&
+          sources.every(x => ['OverrideBaseValue','ScaleMultiply'].includes(x.operation) &&
+            Number.isFinite(x.cookedValue) && x.cookedValue > 0)) {
+        Object.assign(cd, {estimate:Math.fround(duration), estimateReason:'Assumes the leading composition supplies inherited cooldown scaling. Explicit cooldown bases must agree.'});
+      }
     }
   }
   // Evaluate direct kit inputs separately. Never feed a projection back into the resolver.

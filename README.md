@@ -1,6 +1,6 @@
 # BL4 Item Card Visualizer Community
 
-Community source release • R230 plus class skill ranks and Ruby’s Grasp and Funk’s calculation updates (PR #1)
+Community source release • R230 plus class skill ranks and Ruby’s Grasp and Funk’s calculation updates (PR #1 and #2)
 
 Evaluate Borderlands 4 equipment serials offline. Get structured data from Node or PHP and render Native or Extended cards with the browser preview or PHP. Supports weapons, heavy ordnance, grenades, shields, repair kits, class mods and enhancements.
 
@@ -26,3 +26,5 @@ Credit to Nicnl for foundational [BL4 serialization research](https://github.com
 ## Research for contributors
 
 Start with the [grammar ingestion guide](research/grammar/README.md) or browse the [research index](research/README.md). Run `node research/grammar/check.cjs` with PHP CLI available. The checks use invented definitions and require no game files.
+
+[PR #2 follow-up and preview isolation tests](research/preview/README.md) by MATTMAB, building on Funk's research.

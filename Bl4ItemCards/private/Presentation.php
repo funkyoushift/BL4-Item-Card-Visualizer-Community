@@ -393,6 +393,23 @@ require_once __DIR__."/ResolverCondition.php";final class Presentation {
   $this->stackEstimates=$this->grenadeBanner=$this->changes=[];
   if(isset($resolved['firstGrenadeParent'])&&!$this->complete){
    [$trial]=$this->grenade->resolve($resolved['firstGrenadeParent'],$this->engine);
+   // Display-only. Do not substitute a missing base or use the conflict projection.
+   $duration=$trial["attribute'gadget_cooldown'"]??null;
+   $base=null;
+   foreach($resolved['firstGrenadeParent']['inputs'] as $input){
+    if(strtolower($input['attribute']??'')!=="attribute'gadget_cooldown'")continue;
+    $value=$input['cookedValue']??null;
+    if(!in_array($input['operation']??null,['OverrideBaseValue','ScaleMultiply'],true)||
+       !($value>0)||!is_finite($value)){ $duration=null;break; }
+    if($input['operation']==='OverrideBaseValue'){
+     if($base!==null&&$base!=$value){ $duration=null;break; }
+     $base=$value;
+    }
+   }
+   if($base!==null&&$duration>0&&is_finite(f32($duration))&&$this->grenadeValue('Cooldown')===null){
+    $this->stackEstimates['Cooldown']=f32($duration);
+    $this->cooldownReason='Assumes the leading composition supplies inherited cooldown scaling. Explicit cooldown bases must agree.';
+   }
    $n=$trial["attribute'grenade_gadget_damage'"]??null;
    if($n>0&&$n<100000&&is_finite($n)){
     $this->stackEstimates['Grenade damage']=$n;

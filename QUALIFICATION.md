@@ -15,3 +15,6 @@ node codec-test.cjs passed 19 synthetic records including an EchoLog-style keyed
 * The checkout ran on the same host with sibling files accessible. A repeat seven-category pass restricted Node filesystem reads with --permission and --allow-fs-read and PHP with open_basedir to the assembled runtime. These runtime controls do not isolate the build process or enforce an OS-level network sandbox. Inputs included previous defaults, font measurements and existing artwork. A separate operator should repeat extraction, metrics generation, browser visual checks and both builds on a machine without private files. Fresh extraction and pixel fidelity remain open.
 * Optional private natural-drop profiles and historical fixture menus are absent. The calculator still has incomplete mixed-item predictions, formatting differences and uncertain effect activation. No native agreement or legality guarantee. No broad evaluation changes were attempted.
 
+## PR #2 follow-up, 2026-12-14
+
+[Independent qualification and evidence boundaries](research/preview/README.md). Credit to FunkYouSHiFT for the preview and calculation research. The standard evaluator gains guarded cooldown estimates. The tied-primary reviewer remains separate. The 7,999-row comparison covers 6,794 historical, 149 investigation, 250 GZO and 806 additional controls including repeats. No decoder changes.

@@ -17,3 +17,7 @@ R230 plus maximum skill rank display and Ruby’s Grasp. Retains category evalua
 ## 2026-12-14 - guarded preview calculations
 
 Based on Funk (funkyoushift) research. Correct tied ammo counters independently of firing cycles. Estimate eligible Relay, Railgun, Laser Wire, heavy beam and multi-parent grenade damage fields using composition position. Preserve uncertainty markers and cooldown abstentions. No request changes.
+
+## PR #2 follow-up, 2026-12-14
+
+[Independent qualification and evidence boundaries](research/preview/README.md). Credit to FunkYouSHiFT for the preview and calculation research. The standard evaluator gains guarded cooldown estimates. The tied-primary reviewer remains separate. The 7,999-row comparison covers 6,794 historical, 149 investigation, 250 GZO and 806 additional controls including repeats. No decoder changes.

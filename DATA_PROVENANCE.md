@@ -15,3 +15,7 @@ baseline.json inputs and art-index.json are local verification inventories. Thes
 ## Grammar research distribution
 
 The [research guide](research/grammar/README.md) summarizes MATTMAB’s offline observations and controlled comparisons. Its new harness uses invented names, synthetic headers and the previously distributed public codec and projection adapters. No historical decoder edits, extracted tables, native records, original fixtures or game executables are distributed with this research. Native results remain independently testable only with separately obtained data and observations. FunkYouSHiFT’s preview work motivates follow-up questions. See THIRD_PARTY_NOTICES.md for Nicnl’s wire-format research.
+
+## PR #2 follow-up, 2026-12-14
+
+[Independent qualification and evidence boundaries](research/preview/README.md). Credit to FunkYouSHiFT for the preview and calculation research. The standard evaluator gains guarded cooldown estimates. The tied-primary reviewer remains separate. The 7,999-row comparison covers 6,794 historical, 149 investigation, 250 GZO and 806 additional controls including repeats. No decoder changes.
