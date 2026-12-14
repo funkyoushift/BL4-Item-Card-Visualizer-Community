@@ -17,7 +17,7 @@ const manufacturerDefaults = new Map(weaponStatsSchema?.fields.map(field => [
 
 // Omitted weapon scale cells are treated as identity only on the validated paths.
 function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale, rarity, manufacturer, level, parts, identity, inventoryStats },
-  readFormula, { traceDamageVariants = false, selectedMode = null, displayTie = false } = {}) {
+  readFormula, { traceTiming = false, traceDamageVariants = false, selectedMode = null, displayTie = false } = {}) {
   const { tableValue } = readFormula;
   const primary = mask => mask === undefined || (Number(mask) & 1) !== 0;
   let effects = modifierInputs.filter(effect => primary(effect.useModeMask));
@@ -1529,7 +1529,7 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
   const heavyOrder = heavyBehavior?.structtype?.endsWith(".WeaponBehaviorDef_OrderFireProjectile'");
   const projectHeavy = () => resolvePrimaryCandidate(
     {inventory,aspects,modifierInputs,statScale,rarity,manufacturer,level,parts,identity,inventoryStats},
-    readFormula, {selectedMode:heavyLeader,displayTie:true});
+    readFormula, {traceTiming, selectedMode:heavyLeader,displayTie:true});
   const heavyPreview = heavyBehavior?.structtype?.endsWith(".WeaponBehaviorDef_FireProjectile'") ||
     (heavyOrder && /^light_projectile'weapon_/i.test(heavyBehavior.lightprojectile) &&
      Number(heavyBehavior.automaticburstcount) === 1 &&
@@ -1538,7 +1538,9 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
   const heavyElemental = !heavyPreview && heavyOrder && heavyLeader.value.usemodetag === 'barrel' &&
     heavyBehavior.damage?.attribute && elemental && elemental.damagePerSecond === null ?
     projectHeavy().elemental : null;
-  return { neutralReload, neutralCycle, loopDps, loopPreview, armyCycle, heavyCapacity, magazineSeconds, heavyAccuracy, sharedCapacity, defaultPellet, defaultCycle, zeroRate, floorCycle, floorHeavy, projectedSingleCycle, turretBeam, independentRate, thrownPreview, splitPreview, fireRatePerSecond: rate ?? orderedRate, reloadSeconds: reload, displayReloadSeconds, damage, magazine, projectiles, dps, heavyDps, damageRadius, radiusPreview, resetRadius, cooldown,
+  return {
+    ...(traceTiming ? { timingTrace: { dpsInputs, estimatedReload, cycleCharge } } : {}),
+    neutralReload, neutralCycle, loopDps, loopPreview, armyCycle, heavyCapacity, magazineSeconds, heavyAccuracy, sharedCapacity, defaultPellet, defaultCycle, zeroRate, floorCycle, floorHeavy, projectedSingleCycle, turretBeam, independentRate, thrownPreview, splitPreview, fireRatePerSecond: rate ?? orderedRate, reloadSeconds: reload, displayReloadSeconds, damage, magazine, projectiles, dps, heavyDps, damageRadius, radiusPreview, resetRadius, cooldown,
     primaryCryo, cryoEfficiency, cryoPercent, secondaryCryo, secondaryCryoEfficiency, secondaryCryoTrial, statusDamageScale, zoomRatio,
     primaryDamageType: primaryDamageTypes.size === 1 ? primaryDamageTypes.values().next().value : null,
     secondaryDamageType, secondaryChancePercent, secondaryDamagePerSecond,
@@ -1562,25 +1564,25 @@ function resolvePrimaryCandidate({ inventory, aspects, modifierInputs, statScale
     heatBeam, rocketCycle, droneCycle, inferredCycle, beamEstimate, beamCycle, heatCycle, explicitCycle, negligibleReload, clampedTiming, longCycle, displayTail:finalRipper && longReload==null && !sharedRipper && !(/^attribute'vla_hw_barrel_\d+_/i.test(damageAttribute || '') && scopedPoints>0 && sumPoints(damagePoints)>scopedPoints && shotsPerMagazine>=40*rate), finalRipper, estimatedOrderTap, projectedTap, commonTime, orderedTiming, splitTiming, timingEstimate, trialDps: behavior && !showsCyclicRate && (shotsPerMagazine >= burstCount || (shotsPerMagazine === 1 && burstCount === 2 && shotCost === 2 && compareCharge === 0 && (magazine === 2 || pairedIndex(magazineBases) !== undefined))) && burstCount >= 1 && dps > 0 ? dps : trialCycle,
     trialMode: !behavior && (scopedLead || orderLead || trialLeader || mixedLead || (numberedLeader && singleLeader)) && identity?.type !== 'heavy_weapon_gadget' ?
       resolvePrimaryCandidate({inventory, aspects, modifierInputs, statScale, rarity, manufacturer, level, parts, identity},
-        readFormula, {selectedMode: scopedLead ? tiedHead : mixedLead && !orderLead && !trialLeader && !(numberedLeader && singleLeader) ? tied[0] : first, displayTie: true}) :
+        readFormula, {traceTiming, selectedMode: scopedLead ? tiedHead : mixedLead && !orderLead && !trialLeader && !(numberedLeader && singleLeader) ? tied[0] : first, displayTie: true}) :
       !behavior && cadenceSource && !ambiguousSpread && identity?.type !== 'heavy_weapon_gadget' &&
       (!accuracyBehavior || projectileEffects.length || aspects.some(({value}) => value.comparisiontag?.toLowerCase() === 'borgmagattrmode01')) &&
       tied.every(m => m.value.usemodetag === 'barrel') ?
       resolvePrimaryCandidate({inventory, aspects, modifierInputs, statScale, rarity, manufacturer, level, parts, identity},
-        readFormula, {selectedMode: cadenceSource, displayTie: true}) :
+        readFormula, {traceTiming, selectedMode: cadenceSource, displayTie: true}) :
       !behavior && homogeneous && (tied.length !== 2 || singleLeader || localRate) && identity?.type !== 'heavy_weapon_gadget' ?
       resolvePrimaryCandidate({inventory, aspects, modifierInputs, statScale, rarity, manufacturer, level, parts, identity},
-        readFormula, {selectedMode: first, displayTie:true}) : null,
+        readFormula, {traceTiming, selectedMode: first, displayTie:true}) : null,
     crossDamage: !behavior && !accuracyBehavior && cadenceSource && !ambiguousSpread &&
       identity?.type !== 'heavy_weapon_gadget' && tied.length === 2 &&
       tied.every(m => m.value.usemodetag === 'barrel') && !projectileEffects.length &&
       !aspects.some(({value}) => value.comparisiontag?.toLowerCase() === 'borgmagattrmode01') ?
       resolvePrimaryCandidate({inventory, aspects, modifierInputs, statScale, rarity, manufacturer, level, parts, identity},
-        readFormula, {selectedMode: cadenceSource, displayTie: true}) : null,
+        readFormula, {traceTiming, selectedMode: cadenceSource, displayTie: true}) : null,
     orderedDisplay: !behavior && accuracyBehavior && !projectileEffects.length &&
       !aspects.some(({value}) => value.comparisiontag?.toLowerCase() === 'borgmagattrmode01') ?
       resolvePrimaryCandidate({inventory, aspects, modifierInputs, statScale, rarity, manufacturer, level, parts, identity},
-        readFormula, {selectedMode: cadenceSource, displayTie: true}) : null,
+        readFormula, {traceTiming, selectedMode: cadenceSource, displayTie: true}) : null,
     accuracyPercentCandidate, accuracy, accuracyGap, projectedRatio, elemental, criticalDamage, shotCost, heatPreview, shotsToOverheat, heatTile, heatMagRatio,
     usesHeatMagazine: magazine === null && usesHeatMagazine,
     // A lone firing behavior inherits a cost of one. An authored scale can

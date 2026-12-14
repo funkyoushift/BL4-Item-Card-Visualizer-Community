@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Local item card review</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: #0c1421;
+        color: #edf3fa;
+        font: 16px/1.5 system-ui;
+        margin: auto;
+        max-width: 1160px;
+        padding: 24px;
+      }
+      header,
+      nav,
+      article,
+      details {
+        border: 1px solid #354458;
+        border-radius: 10px;
+        padding: 16px;
+        margin: 14px 0;
+        background: #141f30;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0 0 8px;
+      }
+      p,
+      small,
+      summary {
+        color: #becbe0;
+      }
+      h3 {
+        font-size: 1rem;
+      }
+      b,
+      summary {
+        color: #6ce4cc;
+      }
+      nav,
+      .row {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      button,
+      select,
+      input {
+        padding: 9px;
+        border: 1px solid #49627a;
+        border-radius: 5px;
+        background: #0c1421;
+        color: inherit;
+        font-size: inherit;
+        max-width: 100%;
+      }
+      button,
+      summary,
+      select {
+        cursor: pointer;
+      }
+      button:hover {
+        background: #26425a;
+      }
+      button:disabled {
+        opacity: 0.45;
+      }
+      #query,
+      #items {
+        flex: 1;
+        min-width: 140px;
+      }
+      pre,
+      code {
+        display: block;
+        font:
+          14px/1.55 ui-monospace,
+          monospace;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 15px;
+      }
+      .pair div {
+        min-width: 0;
+      }
+      .different,
+      .order {
+        border-left: 4px solid #ffc376;
+      }
+      #status {
+        margin-top: 10px;
+      }
+      #status:empty {
+        display: none;
+      }
+      @media (max-width: 620px) {
+        body {
+          padding: 10px;
+        }
+        .pair {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <small>BL4 · LOCAL DATA</small>
+      <h1>Item card review</h1>
+      <p>Open a private review.json and optionally its followup.json together. Files stay on this device.</p>
+      <input type="file" id="files" multiple accept=".json" aria-label="Private review files" />
+      <p role="status" id="status"></p>
+    </header>
+    <main hidden id="view">
+      <nav>
+        <input id="query" type="search" placeholder="Name, case, serial or field" aria-label="Search" />
+        <select id="stage" aria-label="Comparison">
+          <option value="current">Original lab</option>
+          <option value="fork">PHP fork</option>
+          <option value="experiment">Follow-up</option>
+        </select>
+        <select id="filter" aria-label="Cases">
+          <option value="all">All cards</option>
+          <option value="miss">Core differences</option>
+          <option value="changes">Follow-up changes</option>
+          <option value="hidden">Invisible cards</option>
+        </select>
+        <label><input type="checkbox" id="diff" /> Differences only</label>
+      </nav>
+      <div class="row">
+        <button id="back">Previous</button
+        ><select id="items" aria-label="Selected card"></select
+        ><button id="next">Next</button>
+      </div>
+      <div id="card"></div>
+    </main>
+    <script>
+      'use strict';
+      const $ = (id) => document.getElementById(id);
+      function put(parent, tag, text) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        parent.append(el);
+        return el;
+      }
+      let rows = [],
+        changes = {},
+        visible = [];
+      const name = (r) => r.game.Title?.[0] || r.current.Title?.[0] || 'Unnamed';
+      const change = (r) => (Object.hasOwn(changes, r.id) ? changes[r.id] : null);
+      function core(r) {
+        if ($('stage').value === 'fork') return r.forkCore;
+        if ($('stage').value === 'experiment') return change(r)?.core || r.currentCore;
+        return r.currentCore;
+      }
+      function list() {
+        const old = $('items').value,
+          filter = $('filter').value,
+          q = $('query').value.toLowerCase().trim();
+        visible = rows.filter((r) => {
+          if (filter === 'miss' && (!r.visible || !core(r).some((x) => !x.match))) return false;
+          if (filter === 'changes' && !change(r)) return false;
+          if (filter === 'hidden' && r.visible) return false;
+          return [r.id, r.serial, name(r), r.decoded, ...(r.issues || []).map((x) => x.label)].some((v) =>
+            String(v).toLowerCase().includes(q),
+          );
+        });
+        $('items').replaceChildren();
+        for (const r of visible) put($('items'), 'option', r.id + ' · ' + name(r)).value = r.id;
+        if (visible.some((r) => r.id === old)) $('items').value = old;
+        $('status').textContent =
+          visible.length +
+          ' of ' +
+          rows.length +
+          ' cards · ' +
+          Object.keys(changes).length +
+          ' follow-up cards';
+        draw();
+      }
+      function show(parent, caption, lines) {
+        const col = put(parent, 'div', '');
+        put(col, 'b', caption);
+        put(col, 'pre', lines.length ? lines.map((s) => (s === '' ? '(blank)' : s)).join('\n') : '(no row)');
+      }
+      function draw() {
+        const i = $('items').selectedIndex,
+          r = visible[i],
+          c = $('card');
+        c.replaceChildren();
+        $('back').disabled = i <= 0;
+        $('next').disabled = i < 0 || i >= visible.length - 1;
+        if (!r) {
+          put(c, 'p', 'No matching cards');
+          return;
+        }
+        const stage = $('stage').value,
+          follow = change(r),
+          grade = core(r);
+        const other = stage === 'experiment' ? { ...r.current, ...follow?.overrides } : r[stage];
+        const caption = $('stage').selectedOptions[0].textContent;
+        put(c, 'h2', name(r));
+        const native = grade.filter((x) => x.game !== null);
+        put(
+          c,
+          'p',
+          !r.visible
+            ? 'Invisible game widget. No visible card grade.'
+            : native.length
+              ? native.filter((x) => x.match).length +
+                ' / ' +
+                native.length +
+                ' matching core rows · ' +
+                (grade.length - native.length) +
+                ' extra'
+              : 'No scored core rows',
+        );
+        const info = put(c, 'details', '');
+        put(info, 'summary', 'Serial and decoded parts');
+        put(info, 'code', r.serial + '\n' + (r.decoded || ''));
+        const reported = put(c, 'details', '');
+        put(reported, 'summary', 'Original issue grades');
+        for (const v of r.issues || []) put(reported, 'p', v.label + ' · ' + v.result + ' · ' + v.reason);
+        let count = 0;
+        for (const key of new Set([...Object.keys(r.game), ...Object.keys(other)])) {
+          const a = r.game[key] || [],
+            b = other[key] || [];
+          if (!a.length && !b.length) continue;
+          const exact = JSON.stringify(a) === JSON.stringify(b);
+          const result =
+            stage === 'fork'
+              ? exact
+                ? 'exact'
+                : 'different'
+              : (stage === 'experiment' ? follow?.groups : r.groups)?.[key] ||
+                r.groups[key] ||
+                (exact ? 'exact' : 'different');
+          if ($('diff').checked && ['exact', 'match'].includes(result)) continue;
+          const box = put(c, 'article', '');
+          box.className = result;
+          put(box, 'h3', key + ' · ' + result);
+          const pair = put(box, 'div', '');
+          pair.className = 'pair';
+          show(pair, 'Game', a);
+          show(pair, caption, b);
+          count++;
+        }
+        if (!count) put(c, 'p', 'No rows in this view. Clear Differences only to see all rows.');
+      }
+      $('files').onchange = async () => {
+        $('view').hidden = true;
+        try {
+          const contents = await Promise.all(
+            [...$('files').files].map(async (file) => JSON.parse(await file.text())),
+          );
+          rows = contents.find(Array.isArray);
+          changes = contents.find((x) => x?.changed)?.changed || {};
+          if (
+            !rows?.length ||
+            !rows.every(
+              (r) => r.game && r.current && r.fork && r.serial && r.id && Array.isArray(r.currentCore),
+            )
+          )
+            throw Error();
+          $('stage').querySelector('[value=experiment]').disabled = !Object.keys(changes).length;
+          $('stage').value = Object.keys(changes).length ? 'experiment' : 'current';
+          $('query').value = '';
+          $('filter').value = 'all';
+          list();
+          $('view').hidden = false;
+        } catch {
+          $('status').textContent = 'Choose a valid review.json and its optional matching followup.json.';
+        }
+      };
+      $('stage').onchange = $('filter').onchange = $('query').oninput = list;
+      $('items').onchange = $('diff').onchange = draw;
+      $('back').onclick = () => {
+        $('items').selectedIndex--;
+        draw();
+      };
+      $('next').onclick = () => {
+        $('items').selectedIndex++;
+        draw();
+      };
+    </script>
+  </body>
+</html>

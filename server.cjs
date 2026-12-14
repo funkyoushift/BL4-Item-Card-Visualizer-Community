@@ -192,7 +192,7 @@ function formatLargeField(field,total,type) {
   if (field.preview) field.preview=field.display;
 }
 
-function evaluateItem(input, { traceWeaponNaming = false, projected = false } = {}) {
+function evaluateItem(input, { traceWeaponNaming = false, projected = false, traceTiming = false, compositionIndex = null } = {}) {
   const original = input.trim();
   // Only remove recognized Markdown punctuation escapes. The recovered
   // payload must survive both encoding and binary serialization unchanged.
@@ -243,7 +243,14 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false } = 
   const compositionParts = selected.filter(part => part.inv_comp);
   const compositionChoices = selectedEntries.filter(({ definition }) => definition.inv_comp)
     .map(({ definition, scope }) => ({ scope, key: definition.inv_comp, local: scope === type }));
-  const selectedComposition = compositionParts.length === 1 ? compositionParts[0] : null;
+  // Local diagnostics can inspect one parent chain without removing explicit parts.
+  // Regular evaluations still abstain when the encoded composition is ambiguous.
+  if (compositionIndex !== null && (!Number.isInteger(compositionIndex) ||
+      compositionIndex < 0 || compositionIndex >= compositionParts.length)) {
+    throw new RangeError('Invalid diagnostic composition index');
+  }
+  const selectedComposition = compositionIndex !== null ? compositionParts[compositionIndex] :
+    compositionParts.length === 1 ? compositionParts[0] : null;
   const composition = selectedComposition ? inheritance.composition(selectedComposition) :
     { chain: [], unresolved: compositionParts.length ? 'Multiple encoded compositions' : 'No encoded composition' };
   if (!inventory.unresolved && !composition.unresolved &&
@@ -556,7 +563,7 @@ function evaluateItem(input, { traceWeaponNaming = false, projected = false } = 
     weaponContext.modifierInputs = modifierInputs.filter(e => !borg.has(e.part.toLowerCase()) || e.part.toLowerCase() === winner);
   }
   const weaponPrimaryCandidate = inventory.chain.some(entry => entry.definition.inv === 'Weapon') ?
-    resolvePrimaryCandidate(weaponContext, readBaseFormula, { traceDamageVariants: traceWeaponNaming || compositionChoices.length === 1 }) : null;
+    resolvePrimaryCandidate(weaponContext, readBaseFormula, { traceTiming, traceDamageVariants: traceWeaponNaming || compositionChoices.length === 1 }) : null;
   const evaluateWeaponPrefix = weaponPrimaryCandidate && completeContext && !composition.unresolved &&
     (traceWeaponNaming || compositionChoices.length === 1);
   if (evaluateWeaponPrefix) {
