@@ -30,6 +30,12 @@ The three differences were confined to diagnostics. Artwork also matched. A loca
 
 These are comparisons within the desktop pipeline. They cannot establish independent PHP versus JavaScript parity, hosted throughput or native accuracy.
 
+### A difference outside the 10,000 inputs
+
+The 10,000-item result did not cover every composition. Testing the same public PHP and JS combination on a separate 250-item nested-composition set changed the Elements field for one item in both layouts. Using the public `1d0ad73` server and primary-candidate JS pair with `47380dd` PHP restored the frozen result. This isolates a version-dependent difference. A fresh native observation would be needed to say which result is correct.
+
+The Windows package with that pair rebuilt the reference tables locally, verified 16 database tables and matched the 10,000 frozen rows plus all three ordered 250-item batches. One local first-use import took 21.349 seconds. Subsequent batch calculations took 1.525, 1.504 and 1.651 seconds excluding preload and drawing. A separately regenerated artwork lookup matched all 750 PHP traces. That trace check does not establish image parity.
+
 ## Local JavaScript comparison
 
 Run `node research/batch/compare.cjs --self-test` or supply two trusted, locally built runtime directories and a private UTF-8 JSON array of serial strings.
