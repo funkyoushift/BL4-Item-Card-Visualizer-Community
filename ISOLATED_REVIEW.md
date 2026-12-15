@@ -1,6 +1,6 @@
 # Detached previews and tied damage estimates
 
-This follow-up to PR #1 adds two independent offline diagnostics. Neither is imported by the server, the PHP renderer or the ordinary evaluator. Use the public runtime built from af3fab42 with your own local definitions. Keep test inputs and outputs outside the checkout.
+This follow-up to PR #1 adds two independent offline diagnostics. Neither is imported by the server, the PHP renderer or the ordinary evaluator. Use a runtime built from this checkout with your own local definitions. Keep test inputs and outputs outside the checkout.
 
 ## Reproduce a comparison
 
@@ -26,7 +26,11 @@ Steam build 26007962, executable SHA-256 `ba75f7c2874b16efb5536a5c0cc28918a03efd
 * The exported previewWords function takes synthetic unsigned 64-bit IDs as BigInts, a numeric level and a list of nonzero part IDs. It matched all 7,845 archived input layouts under each of two synthetic ID assignments against emulation of the installed key helper. The emulation supplies the level, storage and synthetic references. Mapping inventory and composition to those two references is conditional.
 * The CLI uses a separate conservative proxy based on the resolved host, composition candidates, level and sorted multiset of layer and part keys. It cannot read real process references. Late compositions, aliases, missing definitions and actual hash collisions can diverge from this proxy. Preserve the original serial and input order for the calculation.
 
-## Isolated evidence
+## Current reviewer
+
+The [joint damage and fire-rate follow-up](CARD_RESEARCH.md) supersedes the precision results below. The eligible sample increased to 88 comparisons. The remaining examples and the history tool retain their earlier scope.
+
+## Historical isolated evidence
 
 A new detached run separated equivalent requests with distinct previews. The ten-entry simulation predicted no hits. A twelve-entry review window flagged 25 positions for additional checking. Each recorded request had a matching serial, one increment of the build counter, a visible standalone widget and a negative outer cache flag. The outer flag alone does not establish native isolation.
 

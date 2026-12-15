@@ -42,7 +42,7 @@ For independent operation retain Bl4ItemCards and router.php in their generated 
 | /api.php?format=base64 | JSON with mime, scale and base64 containing the same PNG |
 | /api.php?format=webp | Lossless VP8L, width 850 by default or 546, scale 1 |
 
-Image options accept presentation extended (default) or native, watermark mattmab (default), amw, tacklebox or gzo. Case insensitive, no whitespace trimming. Use integer dimensions. JSON ignores image choices. Native follows category visibility and limits. Extended includes additional context. Preserve the model's presentation object unchanged.
+Image options accept presentation extended (default) or native, watermark mattmab (default), amw, tacklebox, gzo or funk. Both browser previews initially select the MATTMAB X FUNK signature. Set `watermark` to `funk` to request the same signature for PNG, Base64 PNG and WebP. The option does not change the dimensions or the calculation. Case insensitive, no whitespace trimming. Use integer dimensions. JSON ignores image choices. Native follows category visibility and limits. Extended includes additional context. Preserve the model's presentation object unchanged.
 
     import json, urllib.request
     from pathlib import Path

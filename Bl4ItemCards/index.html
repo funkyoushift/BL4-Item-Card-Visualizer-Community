@@ -15,6 +15,13 @@ h1{font-size:25px}small{color:#a7c2ce}form{display:flex;gap:9px;flex-wrap:wrap}o
 <form><label for="serial">Encoded or decoded item serial</label>
 <textarea id="serial" rows="3" maxlength="16384" required></textarea><select aria-label="Example item"><option value="">Examples</option></select>
 <select id="mode" aria-label="Card presentation"><option value="extended">Extended — full inspection</option><option value="native">Native — in-game style</option></select>
+<select id="watermark" aria-label="Card watermark">
+ <option value="funk">MATTMAB X FUNK</option>
+ <option value="mattmab">MATTMAB</option>
+ <option value="amw">MATTMAB X AMW</option>
+ <option value="tacklebox">MATTMAB X TACKLEBOX</option>
+ <option value="gzo">MATTMAB X GZO</option>
+</select>
 <button>Inspect</button><button type="button" disabled data-scale="1">PNG 1×</button><button type="button" disabled data-scale="2">PNG 2×</button><button type="button" id="copy" disabled>Copy image</button>
 <fieldset class="codes"><legend>Image for Codes list</legend>
 <button type="button" disabled data-width="850">WebP 850 px · Recommended</button>
@@ -24,4 +31,4 @@ h1{font-size:25px}small{color:#a7c2ce}form{display:flex;gap:9px;flex-wrap:wrap}o
 <details><summary>Decoded serial</summary><pre></pre></details>
 <details><summary>Calculated stats and full values</summary><pre></pre></details>
 <details><summary>Effect visibility and sources</summary><pre></pre></details>
-<section id="parts"></section><script src="./parts.js"></script><script src="./card-view.js?v=funk5"></script><script src="./inspect.js?v=codes2"></script></html>
+<section id="parts"></section><script src="./parts.js"></script><script src="./card-view.js?v=funk5"></script><script src="./inspect.js?v=partner3"></script></html>

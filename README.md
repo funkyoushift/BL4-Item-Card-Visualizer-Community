@@ -28,3 +28,5 @@ Credit to Nicnl for foundational [BL4 serialization research](https://github.com
 Start with the [grammar ingestion guide](research/grammar/README.md) or browse the [research index](research/README.md). Run `node research/grammar/check.cjs` with PHP CLI available. The checks use invented definitions and require no game files.
 
 [PR #2 follow-up and preview isolation tests](research/preview/README.md) by MATTMAB, building on Funk's research.
+
+[Mattmab and Funk calculation review](CARD_RESEARCH.md) covers tied damage and rate arithmetic, private replay coverage, remaining differences and the optional [image API watermark](API.md).

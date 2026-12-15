@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { cellValue, durationFactor, pairedCycle, createCycleReviewer } = require('./isolated-review.cjs');
+const { cellValue, durationFactor, orderedScale, orderedAttributes, pairedCycle, createCycleReviewer } = require('./isolated-review.cjs');
 const { keyFor, history, previewWords } = require('./review-history.cjs');
 
 // A missing expression must not terminate a batch or evaluate any serial.
@@ -42,6 +42,24 @@ assert.equal(durationFactor(20, 0.1, 1, 1), 0);
 assert.equal(durationFactor(-1, 0.25, 1, 1), 1.25);
 assert.equal(durationFactor(0, null, 1, 1), null);
 
+// Synthetic factors that differ by one binary32 step if the two masks swap.
+const effect = (cookedValue, useModeMask) => ({ operation: 'ScaleMultiply', cookedValue, useModeMask });
+const direct = [effect(.51, 3), effect(1.17, 1), effect(.9)];
+const scale = xs => orderedScale(100, xs, [1, 1.3], () => null);
+assert.equal(scale(direct), 69.81389617919922);
+assert.equal(scale([effect(.51, 1), effect(1.17, 3), effect(.9)]), 69.81388854980469);
+assert.equal(scale([...direct, effect(2, 1), effect(2, 1)]), 4 * scale(direct));
+assert.equal(scale(direct.slice(1)), null);
+for (const invalid of [effect(1, 2), effect(null, 1), effect(0, 1), effect(Infinity, 1),
+  { ...effect(1, 1), operation: 'ScaleAdd' }, { ...effect(1, 1), postScale: 2 },
+  { ...effect(1, 1), sourceAttribute: 'unknown' }]) {
+  assert.equal(scale([...direct, invalid]), null);
+}
+const omitted = { ...effect(null, 3), tableCell: 'absent', proposed: col };
+assert.equal(orderedScale(100, [...direct, omitted], [1, 1.3],
+  cell => cellValue(absent, [schema], cell)), scale(direct));
+assert.equal(scale([...direct, omitted]), null);
+
 const part = (key, layer = 4) => ({ candidates: [{ key, layer }] });
 const model = {
   headerKind: 1, level: 10, statScale: 1,
@@ -79,6 +97,17 @@ const evaluate = args => {
   return args["attribute'weapon_damage_per_shot'"] * 8 / 3;
 };
 const run = m => pairedCycle(m, read, resolve, evaluate);
+const sample = structuredClone(model);
+sample.aspects.push({ value: { usemodebitmask: '3', statmodifiers: [
+  { stattagname: 'damage', modifiervalue: { constant: '3' } },
+  { stattagname: 'fire_rate', modifiervalue: { constant: '-1' } }
+] } });
+const attrs = { inputs: { damageFormula: { candidate: 100 }, damageStep: .1,
+  primaryDamagePointScale: 1, baseRate: 5, burstCount: 1,
+  damageEffects: direct, rateEffects: [effect(1, 3), effect(1, 1)] } };
+assert.deepEqual(orderedAttributes(sample, read, attrs), { hit: scale(direct), rate: 4.5 });
+assert.equal(orderedAttributes(sample, read, { ...attrs, usesHeatMagazine: true }), null);
+assert.equal(orderedAttributes(sample, () => null, attrs), null);
 assert.equal(run(model).dps, '53');
 const second = structuredClone(model);
 [second.aspects[0], second.aspects[1]] = [second.aspects[1], second.aspects[0]];
