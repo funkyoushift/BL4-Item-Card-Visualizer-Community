@@ -14,6 +14,22 @@ Fresh application processes used mapped reference data and worker preload with n
 
 Increasing the number of groups awaiting artwork from three to six, with up to eight views per group, let layout proceed while images loaded. Four subsequent fresh launches took 2.477–2.795 seconds from request or 4.328–4.768 seconds from window creation. Peak private memory ranged from 2,017 to 2,137 MiB. There was no consistent memory gain from this UI change. All cards were measured and checked before publication. Avoid treating these timings as a service latency prediction.
 
+## Packaged evaluator follow-up
+
+Three separate 250-item batches took 2.012, 1.866 and 2.033 seconds in a Windows desktop package with four workers and item caching disabled. The timer started after worker preload and stopped before painting. The first preload populated the reference database. Subsequent preloads reused it. Every ordered batch matched its frozen output.
+
+We also tested the public sources at `47380dd5d437cc4525424ea6fa9844739e232b6d` against a frozen desktop baseline on 10,000 distinct inputs. Local data, rendering dependencies and the desktop calculation passes stayed in place. The reference database was disabled for this comparison.
+
+| Desktop comparison | Full rows changed | Compact or extended views changed |
+| --- | ---: | ---: |
+| Packaged worker against frozen results | 0 | 0 |
+| Pinned public PHP including PositionPreview | 0 | 0 |
+| Pinned public PHP and JavaScript with an updated diagnostic adapter | 3 | 0 |
+
+The three differences were confined to diagnostics. Artwork also matched. A local trace hook had assumed that neutralReload immediately followed the opening brace of the returned object. The optional timingTrace property broke that assumption. The comparison kept the public source intact on disk and adjusted the local instrumentation to locate the two adjacent neutral fields. Downstream tools that inspect timing should check this dependency before they compare results.
+
+These are comparisons within the desktop pipeline. They cannot establish independent PHP versus JavaScript parity, hosted throughput or native accuracy.
+
 ## Local JavaScript comparison
 
 Run `node research/batch/compare.cjs --self-test` or supply two trusted, locally built runtime directories and a private UTF-8 JSON array of serial strings.
