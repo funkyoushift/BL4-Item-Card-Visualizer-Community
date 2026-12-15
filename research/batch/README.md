@@ -1,0 +1,25 @@
+# First-page timing and output preservation
+
+These are offline desktop measurements from Funk's development build. They do not measure the hosted API or confirm game accuracy. No private input, captured output, runtime, or game resource accompanies this report.
+
+## What to try in a long-lived evaluator
+
+We found 170–210 ms of additional initialization per worker at the first shield. A decoder imported before the capacity observer had already captured a different module. Two separate module graphs then repeated the finish and effects passes. We registered the observer before decoding, verified the source revisions and module identities, and reset the callback in a finally block.
+
+Reuse only complete, error-free intermediate pairs for exact inputs from the current batch. Clear at batch boundaries. Fall back to isolated evaluation on missing results, unexpected code or unverified bindings. A shared mutable observer is unsafe across concurrent requests. Use independent workers or explicit request-local state. In a separate control, both intermediate structures matched isolated recomputation on 838 energy and 803 armor observations including repeats. All 10,000 distinct regression inputs matched frozen full results, including diagnostics and artwork metadata. This checks preservation of existing output. Neither test identifies disputed native fields.
+
+## Timing context
+
+Fresh application processes used mapped reference data and worker preload with no item result cache or saved card images. OS file caches were left alone. Two early 250-card pages displayed in 1.807 and 1.623 seconds from request. A busier desktop produced 3.294 seconds with separate shield passes and 3.145 with reuse on the same page. Combined peak private memory in that pair fell from 2,180 to 2,063 MiB. These are individual observations under varying load.
+
+Increasing the number of groups awaiting artwork from three to six, with up to eight views per group, let layout proceed while images loaded. Four subsequent fresh launches took 2.477–2.795 seconds from request or 4.328–4.768 seconds from window creation. Peak private memory ranged from 2,017 to 2,137 MiB. There was no consistent memory gain from this UI change. All cards were measured and checked before publication. Avoid treating these timings as a service latency prediction.
+
+## Local JavaScript comparison
+
+Run `node research/batch/compare.cjs --self-test` or supply two trusted, locally built runtime directories and a private UTF-8 JSON array of serial strings.
+
+```
+node research/batch/compare.cjs ../baseline ../candidate ../private-inputs.json
+```
+
+The tool starts one fresh process per runtime, sequentially. Each calls local.cjs evaluate in input order. Use immutable inputs and repeat with reversed runtime order to check filesystem warming. Import and first-call times are separate. Evaluation includes the first call. Wall time includes import, evaluation and output hashing, excluding process startup and input reading. Peak RSS comes from the child and includes shared pages. JSON digests are order-sensitive, including object keys. Standard output includes only aggregates. Exit 0 means identical serialized outputs, 1 means changed rows, and 2 means the comparison did not complete. Review differences privately before considering any optimization. This tool does not reproduce the desktop renderer or the PHP request lifecycle.
