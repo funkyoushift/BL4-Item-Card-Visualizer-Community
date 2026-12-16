@@ -6,3 +6,4 @@
 - [Wire format](../WIRE.md) describes the public codec and its limits.
 
 - [PR #2 preview isolation, evidence notes and cooldown estimates](preview/README.md)
+- [New 250-item qualification, preview source tracing and class-mod text checks](preview/QUALIFICATION.md)
