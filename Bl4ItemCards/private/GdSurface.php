@@ -102,6 +102,9 @@ class GdSurface {
  }
  protected function signature(int $y,string $brand,bool $pearl):void{
   $this->spec['letters']+=[
+   'F'=>'M0 0H20L18 5H6V9H17L16 14H6V22H0Z',
+   'U'=>'M0 0H6V17H14V0H20V18L16 22H4L0 18Z',
+   'N'=>'M0 0H6L14 12V0H20V22H14L6 10V22H0Z',
    'G'=>'M3 0H20L18 5H6V17H14V14H10V9H20V22H3L0 19V3Z',
    'Z'=>'M0 0H20V5L8 17H20L18 22H0V17L12 5H0Z',
    'X'=>'M0 0H7L10 6L13 0H20L14 11L20 22H13L10 16L7 22H0L6 11Z',

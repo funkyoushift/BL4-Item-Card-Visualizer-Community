@@ -53,12 +53,13 @@ async function inspect(serial){
  }catch(e){if(token===generation)statusLine.textContent=e.message;throw e}
 }
 async function requestImage(serial,scale,width){
- const r=await fetch(width?'./api.php?format=webp':'./api.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({serial,scale,width,presentation:mode.value})})
+ const r=await fetch(width?'./api.php?format=webp':'./api.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({serial,scale,width,presentation:mode.value,watermark:watermark.value})})
  if(r.status===413)throw Object.assign(Error('Image exceeds size limits. Use the smaller image or request JSON.'),{limit:true})
  if(!r.ok||!r.headers.get('Content-Type')?.startsWith(width?'image/webp':'image/png'))throw Error('Unable to render card.')
  return r.blob()
 }
-const mode=$('#mode')
+const mode=$('#mode'),watermark=$('#watermark')
+watermark.onchange=refreshImage
 mode.onchange=refreshImage
 async function refreshImage(){
  if(!current)return

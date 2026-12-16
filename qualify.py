@@ -21,7 +21,7 @@ try:
    with u.urlopen(u.Request(url,data,{'Content-Type':'application/json'}),timeout=60) as r:return r.read()
   def api(fmt,**kw):return post(base+'/api.php?format='+fmt,json.dumps(dict(serial=s,**kw)).encode())
   types=set()
-  for s in cases:
+  for index,s in enumerate(cases):
    js=json.loads(post(addr+'/decode',s.encode()))
    ph=json.loads(api('json'))
    assert js['level']==ph['level'] and js['identity']['type']==ph['identity']['type']
@@ -32,10 +32,20 @@ try:
      png=api('png',**opts)
      assert png[:4]==b'\x89PNG' and int.from_bytes(png[16:20],'big')==850*scale
      assert base64.b64decode(json.loads(api('base64',**opts))['base64'])==png
+     if index==0:
+      partner=api('png',watermark='funk',**opts)
+      assert partner[:24]==png[:24] and partner!=png
+      assert api('png',watermark='mattmab',**opts)==png
+      encoded=api('base64',watermark='FUNK',**opts)
+      assert base64.b64decode(json.loads(encoded)['base64'])==partner
     for width in (546,850):
      data=api('webp',presentation=mode,width=width)
      j=data.index(b'VP8L')
      assert (int.from_bytes(data[j+9:j+13],'little')&16383)+1==width
+     if index==0:
+      partner=api('webp',presentation=mode,width=width,watermark='funk')
+      j=partner.index(b'VP8L')
+      assert partner!=data and (int.from_bytes(partner[j+9:j+13],'little')&16383)+1==width
   print(types)
   assert {'classmod','enhancement','grenade_gadget','heavy_weapon_gadget','repair_kit'}<=types and any(t.startswith('weapon_') for t in types) and any(t.endswith('_shield') for t in types)
  finally:server.terminate();server.wait()

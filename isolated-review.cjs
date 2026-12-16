@@ -1,7 +1,7 @@
 'use strict';
 // Offline experiments only. No production imports, observed labels or preview state.
 const path = require('node:path');
-const { unwrap, display } = require('./review-candidates.cjs');
+const { unwrap, display, scaledHit } = require('./review-candidates.cjs');
 const f = Math.fround;
 const active = mask => (Number(mask ?? 3) & 1) !== 0;
 const chargeKey = "attribute'weapon_compare_charge_time'";
@@ -25,16 +25,17 @@ function cellValue(reader, defaults, cell) {
   return Number.isFinite(field.default) ? field.default : null;
 }
 
-function durationFactor(points, step, scale, rarity) {
+function pointFactor(points, step, scale, rarity, decreasing = false) {
   if (![points, step, scale, rarity].every(Number.isFinite) || Math.min(step, scale, rarity) <= 0) return null;
   const delta = f(f(f(f(step) * f(rarity)) * f(scale)) * f(points));
-  return Number.isFinite(delta) ? f(1 + Math.max(-1, -delta)) : null;
+  return Number.isFinite(delta) ? f(1 + Math.max(-1, decreasing ? -delta : delta)) : null;
 }
 
-function duration(model, read, row, tag) {
-  const cell = columnname => read({
-    datatable: "gbx_ue_data_table'Weapon_Stats'", rowname: row, columnname
-  });
+function durationFactor(points, step, scale, rarity) {
+  return pointFactor(points, step, scale, rarity, true);
+}
+
+function pointGroups(model, tag) {
   const points = [0, 0];
   for (const { value: aspect } of model.aspects) {
     if (!active(aspect.usemodebitmask)) continue;
@@ -47,13 +48,62 @@ function duration(model, read, row, tag) {
       points[lane] = f(points[lane] + f(Number(v.constant)));
     }
   }
+  return points;
+}
+
+function statScales(model, read, row) {
+  const cell = columnname => read({
+    datatable: "gbx_ue_data_table'Weapon_Stats'", rowname: row, columnname
+  });
+  return [cell('Default'), cell(model.identity.manufacturer)];
+}
+
+function duration(model, read, row, tag) {
+  const points = pointGroups(model, tag);
+  if (!points) return null;
   // Only accept the result when split and combined point groups agree.
-  const step = cell('Default'), scale = cell(model.identity.manufacturer);
+  const [step, scale] = statScales(model, read, row);
   const convert = n => durationFactor(n, step, scale, model.statScale);
   const [shared, scoped] = points.map(convert);
   const combined = convert(f(points[0] + points[1]));
   if (shared === null || scoped === null || f(shared * scoped) !== combined) return null;
   return combined;
+}
+
+// Only used after the existing tied-primary checks. Preserve duplicates and
+// source order inside each group. Do not guess missing table values.
+function orderedScale(base, effects, factors, read) {
+  if (!(base > 0) || !Number.isFinite(base) || !Array.isArray(effects) ||
+      !Array.isArray(factors) || factors.length !== 2 || !factors.every(v => Number.isFinite(v) && v > 0)) return null;
+  const shared = [], primary = [], both = [];
+  for (const e of effects) {
+    if (e.operation !== 'ScaleMultiply' || (e.postScale != null && Number(e.postScale) !== 1) ||
+        (e.sourceAttribute && e.sourceAttribute !== "attribute'none'")) return null;
+    const v = e.cookedValue == null && e.tableCell === 'absent' ? read(e.proposed) : e.cookedValue;
+    if (!Number.isFinite(v) || v <= 0) return null;
+    if (e.useModeMask == null) shared.push(v);
+    else if (e.useModeMask === 1) primary.push(v);
+    else if (e.useModeMask === 3) both.push(v);
+    else return null;
+  }
+  if (!primary.length || !both.length) return null;
+  return scaledHit(base, [...shared, ...factors, ...primary, ...both]);
+}
+
+function orderedAttributes(model, read, t) {
+  const i = t.inputs;
+  if (i.burstCount !== 1 || t.usesHeatMagazine || !Array.isArray(i.damageEffects) ||
+      !Array.isArray(i.rateEffects) || i.rateEffects.some(e => e.useModeMask == null)) return null;
+  const points = pointGroups(model, 'damage');
+  const cadence = pointGroups(model, 'fire_rate');
+  if (!points || !cadence) return null;
+  const [step, scalar] = statScales(model, read, 'Fire_Rate');
+  const damageFactors = points.map(n => pointFactor(n, i.damageStep, i.primaryDamagePointScale, model.statScale));
+  const rateFactors = cadence.map(n => pointFactor(n, step, scalar, model.statScale));
+  const hit = orderedScale(i.damageFormula?.candidate, i.damageEffects, damageFactors, read);
+  const rate = orderedScale(i.baseRate, i.rateEffects, rateFactors, read);
+  if (!hit || !rate) return null;
+  return { hit, rate };
 }
 
 function pairedCycle(model, read, resolve, evaluate) {
@@ -95,12 +145,21 @@ function pairedCycle(model, read, resolve, evaluate) {
   if (Object.values(cycle).some(v => !Number.isFinite(v) || v < 0) ||
       !(cycle["attribute'weapon_compare_shots_per_mag'"] > 0) ||
       f(cycle["attribute'weapon_damage_per_shot'"]) !== f(t.damage * t.projectiles)) return null;
+  // Re-evaluate both operands together. The comparison rate is unrounded.
+  // Keep the previous estimate outside the supported stack shape.
+  const ordered = orderedAttributes(model, read, t);
+  const hit = ordered?.hit ?? t.damage;
+  const rate = ordered?.rate ?? t.fireRatePerSecond;
+  if (ordered) {
+    cycle["attribute'weapon_damage_per_shot'"] = f(hit * t.projectiles);
+    cycle["attribute'weapon_compare_burst_fire_rate'"] = rate;
+  }
   const dps = evaluate(cycle);
   if (!Number.isFinite(dps) || dps <= 0) return null;
   return {
-    provider: selectedMode.part, hit: t.damage, projectiles: t.projectiles,
-    damage: display(t.damage, true) + (t.projectiles > 1 ? ' x ' + t.projectiles : ''),
-    rate: t.fireRatePerSecond, chargeSeconds: adjusted, reloadSeconds: 0,
+    provider: selectedMode.part, hit, projectiles: t.projectiles,
+    damage: display(hit, true) + (t.projectiles > 1 ? ' x ' + t.projectiles : ''),
+    rate, chargeSeconds: adjusted, reloadSeconds: 0,
     shotsPerMagazine: cycle["attribute'weapon_compare_shots_per_mag'"], dps: display(dps), rawDps: dps
   };
 }
@@ -130,7 +189,7 @@ function createCycleReviewer(folder) {
   };
 }
 
-module.exports = { createCycleReviewer, pairedCycle, cellValue, durationFactor };
+module.exports = { createCycleReviewer, pairedCycle, cellValue, durationFactor, orderedScale, orderedAttributes };
 if (require.main === module) {
   if (!process.argv[2]) throw new Error('Supply a local runtime directory');
   const review = createCycleReviewer(process.argv[2]);

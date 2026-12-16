@@ -646,9 +646,16 @@
       .map(label => fields.find(field => field.label === label)).filter(Boolean);
   }
 
-  // Transparent vector signature. Coordinates are in a 147 x 34 design space.
-  function signature(ctx, right, middle) {
+  // Keep the subtitle and right edge fixed when the partner wordmark is wider.
+  function signature(ctx, right, middle, watermark = 'mattmab') {
+    const partner = watermark === 'funk';
+    const brand = partner ? 'MATTMAB X FUNK' : 'MATTMAB';
     const letters = {
+      F:'M0 0H20L18 5H6V9H17L16 14H6V22H0Z',
+      U:'M0 0H6V17H14V0H20V18L16 22H4L0 18Z',
+      N:'M0 0H6L14 12V0H20V22H14L6 10V22H0Z',
+      X:'M0 0H7L10 6L13 0H20L14 11L20 22H13L10 16L7 22H0L6 11Z',
+      K:'M0 0H6V8L13 0H20L11 10L20 22H13L6 13V22H0Z',
       M:'M0 22V0H6L10 10L14 0H20V22H15V10L11 19H9L5 10V22Z',
       A:'M0 22L5 0H15L20 22H14L13 18H7L6 22ZM8 13H12L10 4Z',
       T:'M0 0H20L18 5H12V22H6V5H0Z',
@@ -657,11 +664,20 @@
     ctx.save();
     ctx.translate(right - 147, middle - 17);
     ctx.save();
-    ctx.fillStyle = '#b4cdd3';
-    ctx.transform(.93,0,-.18,1,4,0);
-    for (const ch of 'MATTMAB') {
+    const pitch = partner ? 17.5 : 21.5 * .93;
+    const offset = partner ? 7 * 21.5 * .93 - (brand.length - 2) * pitch - 18 : 0;
+    ctx.translate(4 + offset, 0);
+    for (const ch of brand) {
+      if (ch === ' ') {
+        ctx.translate(9, 0);
+        continue;
+      }
+      ctx.save();
+      ctx.fillStyle = ch === 'X' ? '#69c7ce' : '#b4cdd3';
+      ctx.transform(partner ? .78 : .93, 0, -.18, 1, 0, 0);
       ctx.fill(new Path2D(letters[ch]), 'evenodd');
-      ctx.translate(21.5,0);
+      ctx.restore();
+      ctx.translate(pitch, 0);
     }
     ctx.restore();
     ctx.fillStyle = '#a6bec9';
@@ -776,7 +792,7 @@
     return {...card,fields:card.fields.map(project),cardFields:card.cardFields?.map(project),effects,hiddenEffects:[]};
   }
 
-  async function draw(target, card, {scale = 1, presentation = 'extended'} = {}) {
+  async function draw(target, card, {scale = 1, presentation = 'extended', watermark = 'mattmab'} = {}) {
     const native = presentation === 'native';
     if(native) card=nativeView(card);
     const allEffects = [...card.effects, ...(card.hiddenEffects || [])];
@@ -1351,7 +1367,7 @@
       ctx.fillStyle = '#e8edf1';
       drawLabel(card.identity?.manufacturer || '', 32, canvas.height - 61);
     }
-    signature(ctx, canvas.width - 32, canvas.height - 44);
+    signature(ctx, canvas.width - 32, canvas.height - 44, watermark);
   }
 
   const api = { model, nativeView, nativeEffectText, draw, signature, compactCardNumber, compactDps, compactMagazine, compactCapacity, isCardEffect, tertiaryStats, statLayout };

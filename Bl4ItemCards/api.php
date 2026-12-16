@@ -21,7 +21,7 @@ try{
  if(!is_string($serial)||!in_array($scale,[1,2],true))pngError(400,'Expected serial and scale 1 or 2');
  $wm=is_array($in)&&array_key_exists('watermark',$in)?$in['watermark']:'mattmab';
  if(!is_string($wm)||!isset(GdCard::WATERMARKS[strtolower($wm)]))
-  pngError(400,'Expected watermark mattmab, amw, tacklebox or gzo');
+  pngError(400,'Expected watermark mattmab, amw, tacklebox, gzo or funk');
  $wm=strtolower($wm);
  $mode=array_key_exists('presentation',$in)?$in['presentation']:'extended';
  if(!is_string($mode)||!in_array(strtolower($mode),['native','extended'],true))

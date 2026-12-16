@@ -496,7 +496,7 @@ final class GdCard extends GdSurface {
    }else $this->rating($label,40,$height-21,$size,0xffffff,'medium','left',476);
   }
  }
- public const WATERMARKS=['mattmab'=>'MATTMAB','amw'=>'MATTMAB X AMW','tacklebox'=>'MATTMAB X TACKLEBOX','gzo'=>'MATTMAB X GZO'];
+ public const WATERMARKS=['mattmab'=>'MATTMAB','amw'=>'MATTMAB X AMW','tacklebox'=>'MATTMAB X TACKLEBOX','gzo'=>'MATTMAB X GZO','funk'=>'MATTMAB X FUNK'];
  public function render(array $item,int $scale,string $watermark='mattmab',string $mode='extended',?int $webpWidth=null):string{
   $brand=self::WATERMARKS[$watermark]??throw new InvalidArgumentException('Invalid watermark');
 
