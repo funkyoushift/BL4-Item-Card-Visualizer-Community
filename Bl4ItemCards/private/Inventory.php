@@ -2,6 +2,13 @@
 declare(strict_types=1);
 final class Inventory {
  private PDO $db;
+ // Only the outermost inspection owns the read-only snapshot.
+ public function readSnapshot(callable $read):mixed{
+  if($this->db->inTransaction())return $read();
+  $this->db->beginTransaction();
+  try{return $read();}
+  finally{if($this->db->inTransaction())$this->db->rollBack();}
+ }
  private PDOStatement $query;
  public function naming():Naming{require_once __DIR__."/Naming.php";return new Naming($this->db,$this);}
  public function __construct(){

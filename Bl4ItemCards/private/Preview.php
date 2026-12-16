@@ -34,6 +34,11 @@ final class Preview {
   return $d;
  }
  static function inspect(Inventory $i,string $d,?array &$diagnostic=null,bool $projected=false):array {
+  return $i->readSnapshot(static function()use($i,$d,&$diagnostic,$projected){
+   return self::inspectSnapshot($i,$d,$diagnostic,$projected);
+  });
+ }
+ private static function inspectSnapshot(Inventory $i,string $d,?array &$diagnostic,bool $projected):array {
   $item=self::evaluateItem($i,$d,$diagnostic,$projected);
   $fields=array_column($item['properties'],null,'label');
   $damage=$fields['Damage']??[];
