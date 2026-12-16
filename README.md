@@ -34,3 +34,5 @@ Start with the [grammar ingestion guide](research/grammar/README.md) or browse t
 ### Integration notes
 
 Thanks to FunkYouSHiFT for contributions #1 through #6. PHP now scopes a read-only SQLite snapshot to each inspection, retaining caller-owned transactions. Queue writes remain separate. The [benchmark](research/php-preview/README.md) describes the earlier baseline. Both paths now use snapshots, so use the pre-integration revision to measure the original difference. [Preview diagnostics](research/preview/QUALIFICATION.md) and [runtime comparisons](research/batch/README.md) are offline only. No class-mod tie rule or desktop worker is enabled. See [image options](API.md) for optional FUNK branding.
+
+[MSBT Windows worker replay and independent results](research/batch/msbt-replay/README.md)

@@ -7,3 +7,5 @@
 
 - [PR #2 preview isolation, evidence notes and cooldown estimates](preview/README.md)
 - [New 250-item qualification, preview source tracing and class-mod text checks](preview/QUALIFICATION.md)
+
+- [FunkYouSHiFT’s MSBT Windows replay harness](batch/msbt-replay/README.md)
